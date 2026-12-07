@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Vision-Guided Maze Rover · 3D</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div id="scene"></div>
+<div id="three-error" class="hidden">
+  <b>3D view could not load.</b> The 3D library (three.js) is loaded from the internet.
+  Connect to the internet once and run <code>python get_three.py</code> to keep a local copy
+  (then it works offline). Everything else on this page still works.
+</div>
+
+<!-- ======================= LEFT: controls ======================= -->
+<aside id="left" class="panel">
+  <header>
+    <div class="logo">MAZE<span>ROVER</span></div>
+    <div class="sub">Vision-guided AI navigation · 3D simulation</div>
+  </header>
+
+  <section>
+    <h3>1 · Arena</h3>
+    <label>Maze type
+      <select id="maze-kind"></select>
+    </label>
+    <div class="row">
+      <label>Size <select id="maze-size"></select></label>
+      <label>Seed <input id="maze-seed" type="number" placeholder="random"></label>
+    </div>
+    <button id="btn-new" class="wide">Generate arena</button>
+    <div id="maze-info" class="info"></div>
+  </section>
+
+  <section>
+    <h3>2 · AI mode</h3>
+    <div class="seg" id="mode-seg">
+      <button data-mode="plan">Plan</button>
+      <button data-mode="explore">Explore</button>
+      <button data-mode="qlearn">Q-learning</button>
+    </div>
+    <div id="mode-info" class="info"></div>
+  </section>
+
+  <section id="algo-section">
+    <h3>3 · Search algorithm</h3>
+    <select id="algo"></select>
+    <div id="algo-info" class="info"></div>
+  </section>
+
+  <section id="q-section" class="hidden">
+    <h3>3 · Q-learning agent</h3>
+    <div class="row">
+      <label>Episodes <input id="q-episodes" type="number" value="1500" min="100" step="100"></label>
+      <button id="btn-train">Train</button>
+    </div>
+    <div class="progress"><div id="q-bar"></div></div>
+    <div id="q-info" class="info small"></div>
+    <canvas id="q-curve" width="300" height="110"></canvas>
+  </section>
+
+  <section id="risk-section">
+    <h3>4 · Risk &amp; learning <span class="tag">novelty</span></h3>
+    <label>Safety weight <span id="risk-val">0 (shortest)</span>
+      <input id="risk-w" type="range" min="0" max="3" step="0.25" value="0">
+    </label>
+    <div class="hint">0 = shortest / cheapest route. Higher = keep away from walls, boxes, sand and mud even if the route gets longer.</div>
+    <label class="chk"><input type="checkbox" id="risk-learn" checked> learn risk from experience (slip + wall scrapes)</label>
+    <label class="chk"><input type="checkbox" id="risk-hazards" checked> hidden slick patches in new arenas</label>
+    <div class="row">
+      <button id="btn-forget">Forget learned risk</button>
+    </div>
+    <div id="risk-info" class="info small">The planner adds a risk penalty to each tile's cost. The rover also measures wheel slip (encoders vs. overhead camera) and wall scrapes while driving; tiles that hurt it become expensive for every cost-aware algorithm.</div>
+  </section>
+
+  <section>
+    <h3>5 · Run</h3>
+    <div class="row">
+      <button id="btn-start" class="go">▶ Start</button>
+      <button id="btn-pause">❚❚ Pause</button>
+      <button id="btn-reset">↺ Reset</button>
+    </div>
+    <label>Simulation speed <span id="speed-val">1×</span>
+      <input id="speed" type="range" min="0.25" max="4" step="0.25" value="1">
+    </label>
+    <div class="row">
+      <button id="btn-obstacle">⬛ Obstacle on route</button>
+      <button id="btn-clear">Clear obstacles</button>
+    </div>
+    <div class="hint">Tip: click any free floor tile in the 3D view to add or remove a box.</div>
+  </section>
+</aside>
+
+<!-- ======================= RIGHT: live data ======================= -->
+<aside id="right" class="panel">
+  <section class="status-card">
+    <div id="status" class="status">connecting…</div>
+    <div class="kv"><span>Mode</span><b id="st-mode">–</b></div>
+    <div class="kv"><span>Algorithm</span><b id="st-algo">–</b></div>
+    <div class="kv"><span>Run time</span><b id="st-time">–</b></div>
+  </section>
+
+  <section>
+    <h3>Planner</h3>
+    <div class="grid2">
+      <div class="metric"><b id="m-expanded">0</b><span>nodes expanded (run)</span></div>
+      <div class="metric"><b id="m-replans">0</b><span>replans</span></div>
+      <div class="metric"><b id="m-planms">0</b><span>planning ms (run)</span></div>
+      <div class="metric"><b id="m-percms">0</b><span>vision ms / frame</span></div>
+    </div>
+    <div id="last-search" class="info small"></div>
+    <div id="reasons" class="info small"></div>
+  </section>
+
+  <section>
+    <h3>Safety &amp; learned risk</h3>
+    <div class="grid2">
+      <div class="metric"><b id="m-safety">–</b><span>route safety score</span></div>
+      <div class="metric"><b id="m-learned">0</b><span>risky tiles learned</span></div>
+    </div>
+    <div class="kv"><span>Measured wheel slip</span><b id="m-slip">–</b></div>
+    <div class="kv"><span>Time on hidden slick (truth)</span><b id="m-slick">–</b></div>
+    <div class="kv"><span>Wall scrapes</span><b id="m-scrape">–</b></div>
+  </section>
+
+  <section>
+    <h3>Wi-Fi link &amp; replanning</h3>
+    <div class="kv"><span>Command latency</span><b id="m-cmdlat">–</b></div>
+    <div class="kv"><span>Replan latency (obstacle → new route at rover)</span><b id="m-replat">–</b></div>
+    <canvas id="lat-chart" width="320" height="56"></canvas>
+  </section>
+
+  <section>
+    <h3>Rover sensors</h3>
+    <div class="sonar"><span>Front</span><div class="bar"><i id="s-f"></i></div><b id="s-fv">–</b></div>
+    <div class="sonar"><span>Left</span><div class="bar"><i id="s-l"></i></div><b id="s-lv">–</b></div>
+    <div class="sonar"><span>Right</span><div class="bar"><i id="s-r"></i></div><b id="s-rv">–</b></div>
+    <div class="kv"><span>Speed</span><b id="r-speed">–</b></div>
+    <div class="kv"><span>Terrain under rover</span><b id="r-terrain">–</b></div>
+    <div class="kv"><span>Odometry · wall hits</span><b id="r-odo">–</b></div>
+  </section>
+
+  <section>
+    <h3>Overhead camera (what the AI sees)</h3>
+    <img id="camera" src="/camera.mjpg" alt="camera feed">
+  </section>
+</aside>
+
+<!-- ======================= view toolbar ======================= -->
+<div id="toolbar">
+  <div class="seg small" id="view-seg">
+    <button data-view="orbit" class="on">Orbit</button>
+    <button data-view="chase">Chase</button>
+    <button data-view="top">Top</button>
+  </div>
+  <label class="chk"><input type="checkbox" id="show-wave" checked> search wave</label>
+  <label class="chk"><input type="checkbox" id="show-path" checked> route</label>
+  <label class="chk"><input type="checkbox" id="show-sonar" checked> sonar</label>
+  <label class="chk"><input type="checkbox" id="show-q" checked> Q-policy</label>
+  <label class="chk"><input type="checkbox" id="show-risk"> risk heatmap</label>
+  <label class="chk"><input type="checkbox" id="show-hidden"> reveal hidden slick</label>
+</div>
+<div id="legend"></div>
+
+<!-- ======================= bottom drawer ======================= -->
+<div id="drawer" class="collapsed">
+  <div class="drawer-tabs">
+    <button data-tab="compare" class="on">Compare all algorithms</button>
+    <button data-tab="history">Run history</button>
+    <button id="drawer-toggle">▲</button>
+  </div>
+  <div class="drawer-body">
+    <div data-pane="compare">
+      <div class="row">
+        <button id="btn-compare" class="go">Run all 12 algorithms on this arena</button>
+        <span class="hint">Click a row to replay that algorithm's search in 3D.</span>
+      </div>
+      <div class="cmp-wrap">
+        <table id="cmp-table"></table>
+        <canvas id="cmp-chart" width="420" height="260"></canvas>
+      </div>
+    </div>
+    <div data-pane="history" class="hidden">
+      <table id="hist-table"></table>
+    </div>
+  </div>
+</div>
+
+<script type="module" src="/static/app.js"></script>
+</body>
+</html>

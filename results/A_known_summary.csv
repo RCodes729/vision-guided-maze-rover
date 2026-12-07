@@ -1,0 +1,73 @@
+maze,algo,name,success_rate,expanded_mean,frontier_mean,time_ms_mean,cost_ratio_mean
+perfect,bfs,BFS,1.0,166.5,3.5,0.196,1.0
+perfect,dfs,DFS,1.0,183.3,5.9,0.241,1.0
+perfect,ucs,Uniform-Cost (Dijkstra),1.0,166.5,3.5,0.246,1.0
+perfect,iddfs,Iterative Deepening,1.0,10347.0,4.6,12.34,1.0
+perfect,bibfs,Bidirectional BFS,1.0,159.8,5.7,0.197,1.0
+perfect,greedy,Greedy Best-First,1.0,130.5,5.2,0.235,1.0
+perfect,astar,A*,1.0,146.5,3.7,0.249,1.0
+perfect,wastar,Weighted A* (w=2),1.0,140.8,4.2,0.245,1.0
+perfect,astar_ac3,A* + AC-3 (CSP),1.0,121.7,1,0.842,1.0
+perfect,dstar,D* Lite,1.0,248.2,5.6,2.061,1.0
+perfect,hill,Hill Climbing,0.0,11,1,0.024,
+perfect,anneal,Simulated Annealing,0.1,27064.0,1,44.552,1.0
+braided,bfs,BFS,1.0,292.4,16.3,0.299,1.0
+braided,dfs,DFS,1.0,97.4,19.4,0.127,1.717
+braided,ucs,Uniform-Cost (Dijkstra),1.0,292.4,16.3,0.44,1.0
+braided,iddfs,Iterative Deepening,1.0,14305.1,13.4,16.686,1.0
+braided,bibfs,Bidirectional BFS,1.0,190.4,21.6,0.198,1.0
+braided,greedy,Greedy Best-First,1.0,58.2,16.6,0.126,1.157
+braided,astar,A*,1.0,82.2,19.9,0.165,1.0
+braided,wastar,Weighted A* (w=2),1.0,64.9,17.1,0.126,1.068
+braided,astar_ac3,A* + AC-3 (CSP),1.0,80.9,19.1,0.61,1.0
+braided,dstar,D* Lite,1.0,180.0,18.4,1.486,1.0
+braided,hill,Hill Climbing,0.05,21.4,2.3,0.041,1.0
+braided,anneal,Simulated Annealing,0.8,6475.2,1,10.728,1.272
+open,bfs,BFS,1.0,367.5,21.2,0.386,1.0
+open,dfs,DFS,1.0,140.8,79.5,0.191,2.338
+open,ucs,Uniform-Cost (Dijkstra),1.0,367.5,21.2,0.593,1.0
+open,iddfs,Iterative Deepening,1.0,35578.4,29.1,43.756,1.0
+open,bibfs,Bidirectional BFS,1.0,264.5,30.2,0.29,1.0
+open,greedy,Greedy Best-First,1.0,62.2,40.6,0.165,1.168
+open,astar,A*,1.0,88.5,54.2,0.208,1.0
+open,wastar,Weighted A* (w=2),1.0,66,40.9,0.174,1.079
+open,astar_ac3,A* + AC-3 (CSP),1.0,85.5,52.7,0.76,1.0
+open,dstar,D* Lite,1.0,229.7,37.3,2.108,1.0
+open,hill,Hill Climbing,0.0,16.2,2.8,0.037,
+open,anneal,Simulated Annealing,0.95,2205.4,1,3.965,1.419
+weighted,bfs,BFS,1.0,329.3,19.3,0.337,1.589
+weighted,dfs,DFS,1.0,79.2,23.6,0.105,2.095
+weighted,ucs,Uniform-Cost (Dijkstra),1.0,302.9,23.7,0.478,1.0
+weighted,iddfs,Iterative Deepening,1.0,22810.0,17.1,26.791,1.589
+weighted,bibfs,Bidirectional BFS,1.0,256.9,31.3,0.262,1.589
+weighted,greedy,Greedy Best-First,1.0,48.0,21.9,0.117,1.828
+weighted,astar,A*,1.0,137.2,32.6,0.277,1.0
+weighted,wastar,Weighted A* (w=2),1.0,77.0,27.1,0.158,1.09
+weighted,astar_ac3,A* + AC-3 (CSP),1.0,135.8,32.3,0.74,1.0
+weighted,dstar,D* Lite,1.0,185.9,25.9,1.585,1.0
+weighted,hill,Hill Climbing,0.35,31.4,2.7,0.059,1.479
+weighted,anneal,Simulated Annealing,0.975,1202.9,1,2.184,1.997
+trap,bfs,BFS,1.0,407.2,23.8,0.475,1.0
+trap,dfs,DFS,1.0,64.5,57.5,0.095,1.562
+trap,ucs,Uniform-Cost (Dijkstra),1.0,407.2,23.8,0.691,1.0
+trap,iddfs,Iterative Deepening,1.0,63619.2,37.6,80.448,1.0
+trap,bibfs,Bidirectional BFS,1.0,230.7,26.6,0.255,1.0
+trap,greedy,Greedy Best-First,1.0,260.2,45.5,0.674,1.064
+trap,astar,A*,1.0,295.4,40.4,0.606,1.0
+trap,wastar,Weighted A* (w=2),1.0,283.2,36.7,0.575,1.015
+trap,astar_ac3,A* + AC-3 (CSP),1.0,294.6,40.2,1.288,1.0
+trap,dstar,D* Lite,1.0,166.6,37.7,1.593,1.0
+trap,hill,Hill Climbing,0.0,16.5,3,0.038,
+trap,anneal,Simulated Annealing,0.0,30000,1,48.808,
+rooms,bfs,BFS,1.0,335.2,18.9,0.359,1.0
+rooms,dfs,DFS,1.0,204.6,86.8,0.278,2.296
+rooms,ucs,Uniform-Cost (Dijkstra),1.0,335.2,18.9,0.552,1.0
+rooms,iddfs,Iterative Deepening,1.0,26687.3,30.6,32.903,1.0
+rooms,bibfs,Bidirectional BFS,1.0,208.9,22.2,0.245,1.0
+rooms,greedy,Greedy Best-First,1.0,79.0,43.6,0.203,1.191
+rooms,astar,A*,1.0,101.0,53.5,0.238,1.0
+rooms,wastar,Weighted A* (w=2),1.0,80.8,41.3,0.182,1.077
+rooms,astar_ac3,A* + AC-3 (CSP),1.0,100.2,53.5,0.751,1.0
+rooms,dstar,D* Lite,1.0,160.4,34.4,1.503,1.0
+rooms,hill,Hill Climbing,0.0,15.6,2.7,0.035,
+rooms,anneal,Simulated Annealing,0.7,9600.8,1,15.922,1.353

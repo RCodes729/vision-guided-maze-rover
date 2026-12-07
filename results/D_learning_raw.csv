@@ -1,0 +1,37 @@
+maze,seed,hidden_cells,run,result,slick_s,scrapes,time_s,distance_m,replans
+braided,4,6,baseline,goal reached,19.63,321,48.9,5.76,3
+braided,4,6,lap 1,goal reached,14.28,71,43.8,5.64,9
+braided,4,6,lap 2,goal reached,0.0,18,46.0,7.43,1
+braided,7,9,baseline,goal reached,26.13,94,58.5,6.56,4
+braided,7,9,lap 1,goal reached,20.04,24,52.9,6.45,12
+braided,7,9,lap 2,goal reached,1.78,16,60.3,10.68,1
+braided,10,9,baseline,goal reached,19.99,0,42.5,4.83,2
+braided,10,9,lap 1,goal reached,15.49,0,37.5,4.77,11
+braided,10,9,lap 2,goal reached,0.0,52,30.7,4.81,3
+open,4,9,baseline,goal reached,27.02,204,58.3,5.69,3
+open,4,9,lap 1,goal reached,12.35,118,43.7,5.43,11
+open,4,9,lap 2,goal reached,0.0,146,40.3,5.59,1
+open,7,8,baseline,goal reached,13.19,73,38.3,4.97,1
+open,7,8,lap 1,goal reached,9.79,62,35.6,4.96,8
+open,7,8,lap 2,goal reached,0.0,162,34.5,5.34,5
+open,10,14,baseline,goal reached,21.58,158,51.3,5.52,2
+open,10,14,lap 1,goal reached,16.48,0,38.3,4.97,12
+open,10,14,lap 2,goal reached,0.0,46,36.2,5.47,1
+rooms,4,10,baseline,goal reached,12.12,0,38.2,5.01,1
+rooms,4,10,lap 1,goal reached,8.79,0,35.9,5.03,7
+rooms,4,10,lap 2,goal reached,0.0,24,33.6,5.34,3
+rooms,7,6,baseline,goal reached,19.88,104,46.9,5.05,3
+rooms,7,6,lap 1,goal reached,14.79,41,43.6,4.99,7
+rooms,7,6,lap 2,goal reached,0.0,71,37.5,5.48,1
+rooms,10,12,baseline,goal reached,23.66,86,48.4,4.96,3
+rooms,10,12,lap 1,goal reached,17.72,0,41.5,4.85,10
+rooms,10,12,lap 2,goal reached,0.0,42,40.9,5.9,3
+weighted,4,10,baseline,goal reached,16.15,0,35.2,4.79,1
+weighted,4,10,lap 1,goal reached,13.8,0,32.7,4.8,11
+weighted,4,10,lap 2,goal reached,0.0,1,36.1,5.75,2
+weighted,7,6,baseline,goal reached,18.7,244,56.7,5.82,5
+weighted,7,6,lap 1,goal reached,13.82,142,50.9,5.62,11
+weighted,7,6,lap 2,goal reached,6.44,111,56.0,8.12,5
+weighted,10,10,baseline,goal reached,22.19,55,42.8,4.86,3
+weighted,10,10,lap 1,goal reached,16.89,0,36.9,4.74,10
+weighted,10,10,lap 2,goal reached,0.0,0,32.3,4.91,1
