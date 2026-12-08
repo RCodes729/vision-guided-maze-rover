@@ -49,7 +49,8 @@ def run_until_done(timeout, obstacle_every=None, label=""):
 
 def main():
     env = dict(os.environ)
-    proc = subprocess.Popen([sys.executable, "server.py", "--no-browser", "--port", str(PORT), "--seed", "7"],
+    proc = subprocess.Popen([sys.executable, "server.py", "--no-browser", "--port", str(PORT), "--seed", "7",
+                             "--cmd-port", "5205", "--telem-port", "5206"],   # own UDP ports: runs next to a demo on 5105/5106
                             cwd=ROOT, env=env)
     try:
         for _ in range(50):
@@ -60,16 +61,21 @@ def main():
                 time.sleep(0.2)
         cat = get("/api/catalog")
         print("algorithms:", [a["key"] for a in cat["algorithms"]])
+        assert "aria" in [a["key"] for a in cat["algorithms"]] and len(cat["algorithms"]) == 13
+        assert any(a["group"] == "Hybrid" for a in cat["algorithms"])
         post(action="speed", value=4)
 
         print("PLAN mode (camera sees the maze)")
         for kind, algo, obs in (("braided", "astar", 3.0), ("braided", "dstar", 3.0),
+                                ("braided", "aria", 3.0), ("perfect", "aria", None),
                                 ("weighted", "ucs", None), ("trap", "hill", None), ("open", "greedy", None)):
             post(action="new_maze", kind=kind, size="small", seed=11)
             post(action="set_mode", mode="plan")
             post(action="set_algo", algo=algo)
             time.sleep(0.6)
-            run_until_done(60, obs, f"{kind}/{algo}{' +obstacles' if obs else ''}")
+            b = run_until_done(60, obs, f"{kind}/{algo}{' +obstacles' if obs else ''}")
+            if algo == "aria":
+                assert b["status"].startswith("goal"), f"ARIA* plan run did not reach the goal: {b['status']}"
 
         print("COMPARE all algorithms on the current map")
         post(action="new_maze", kind="rooms", size="medium", seed=5)
@@ -104,12 +110,14 @@ def main():
         assert "safety" in row
 
         print("EXPLORE mode (unknown maze)")
-        for algo in ("astar", "dstar", "bfs"):
+        for algo in ("astar", "dstar", "aria", "bfs"):
             post(action="new_maze", kind="braided", size="small", seed=3)
             post(action="set_mode", mode="explore")
             post(action="set_algo", algo=algo)
             time.sleep(0.6)
-            run_until_done(120, None, f"explore braided/{algo}")
+            b = run_until_done(120, None, f"explore braided/{algo}")
+            if algo == "aria":
+                assert b["status"].startswith("goal"), f"ARIA* explore run did not reach the goal: {b['status']}"
             bel = get("/api/belief")
             print(f"     belief: {len(bel['walls'])} walls mapped, {len(bel['seen'])} cells seen")
 
@@ -126,11 +134,18 @@ def main():
         with urllib.request.urlopen(BASE + "/camera.mjpg", timeout=5) as r:
             chunk = r.read(2000)
             assert b"--frame" in chunk, "mjpeg stream broken"
-        for f in ("/", "/static/app.js", "/static/style.css"):
+        for f in ("/", "/app", "/index.html", "/static/app.js", "/static/style.css", "/static/theme.css",
+                  "/static/landing.css", "/static/landing.js", "/static/hero3d.js", "/results/E2_dynamic.png"):
             try:
                 urllib.request.urlopen(BASE + f, timeout=5).read()
             except Exception as e:
                 print("  static file problem:", f, e)
+        # landing page at "/", simulator at "/app" and "/index.html"
+        landing = urllib.request.urlopen(BASE + "/", timeout=5).read().decode()
+        assert "Vision-Guided" in landing and 'id="world"' in landing, "landing page missing at /"
+        for f in ("/app", "/index.html"):
+            page = urllib.request.urlopen(BASE + f, timeout=5).read().decode()
+            assert 'id="btn-start"' in page, f"simulator page missing at {f}"
 
         print("\nRUN HISTORY")
         for h in get("/api/history"):

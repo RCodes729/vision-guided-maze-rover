@@ -1,5 +1,8 @@
 """All tunable parameters. World units: 1.0 = one grid cell (think 20 cm)."""
 
+import os
+import socket
+
 CELL_CM = 20.0
 
 # ---------------- Rover (2WD differential drive) ----------------
@@ -27,10 +30,31 @@ CAM_NOISE = 6              # +/- gray levels of sensor noise
 
 # ---------------- Wi-Fi link (UDP) ----------------
 HOST = "127.0.0.1"
-PORT_CMD = 5105            # brain  -> rover firmware
-PORT_TELEM = 5106          # rover  -> brain
+# Ports can be changed per run (server.py --cmd-port/--telem-port) or by the
+# environment variables MAZE_CMD_PORT / MAZE_TELEM_PORT, so two instances can run side by side.
+PORT_CMD = int(os.environ.get("MAZE_CMD_PORT", 5105))      # brain  -> rover firmware
+PORT_TELEM = int(os.environ.get("MAZE_TELEM_PORT", 5106))  # rover  -> brain
 NET_DELAY_MS = 8
 NET_DROP = 0.01
+
+
+
+class PortInUse(OSError):
+    pass
+
+
+def bind_udp(sock, port, host=None):
+    """Bind a UDP socket EXCLUSIVELY. On Windows SO_REUSEADDR would let a second
+    process bind the same port and steal datagrams, so SO_EXCLUSIVEADDRUSE is used
+    there; elsewhere a plain bind already refuses a port that is in use."""
+    if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+    try:
+        sock.bind((host or HOST, port))
+    except OSError as e:
+        raise PortInUse(f"UDP port {port} is already in use - is another Maze Rover window open? "
+                        f"Close it or start with --cmd-port/--telem-port ({e})") from e
+
 
 # ---------------- Web UI ----------------
 HTTP_PORT = 8000

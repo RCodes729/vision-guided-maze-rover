@@ -7,7 +7,7 @@ You watch and control everything in a **3D view in the browser** (three.js).
 | What | How it is done here |
 |---|---|
 | Overhead camera + OpenCV ArUco tracking | Simulated camera image (blur, noise) → real OpenCV ArUco detection → rover pose; colour classification → map + terrain |
-| AI planning | **12 search algorithms** you can pick, plus **D\* Lite** replanning and a **Q-learning** agent |
+| AI planning | **13 search algorithms** you can pick (including the hybrid **ARIA\***), plus **D\* Lite** replanning and a **Q-learning** agent |
 | Wi-Fi UDP to ESP32 | Real UDP sockets between the "laptop" (AI) and the "rover firmware", with 8 ms delay + 1 % packet loss |
 | Rover hardware | 2WD differential-drive physics with motor lag, 4 % wheel slip, slower on sand and mud, wall sliding |
 | Ultrasonic sensors | 3 ray-cast sonars (front/left/right) with noise and missed echoes; emergency stop |
@@ -36,10 +36,13 @@ You watch and control everything in a **3D view in the browser** (three.js).
 ```
 python server.py
 ```
-Your browser opens **http://localhost:8000**. Stop with Ctrl+C.
+Your browser opens **http://localhost:8000**, a landing page (a scroll-driven 3D story of the project). Click **Launch simulator**
+to open the simulator itself at **http://localhost:8000/app**. Stop with Ctrl+C.
 Options: `--maze trap --size large --seed 42 --port 8000 --no-browser`.
 
 ## 3. Using the interface
+
+(All of this is in the simulator at `/app`.)
 
 **Left panel**
 1. **Arena**: choose the maze type and size, optionally a seed (same seed = same maze, good for fair comparisons), then *Generate arena*.
@@ -47,7 +50,7 @@ Options: `--maze trap --size large --seed 42 --port 8000 --no-browser`.
    - **Plan**: the camera sees the whole maze; the chosen algorithm plans the route; the plan is repaired when obstacles appear.
    - **Explore**: the maze is **unknown**. The camera only gives the rover's position (like GPS). The rover maps walls with its sonars (amber walls; dark tiles = unseen) and replans each time it finds a wall on its route.
    - **Q-learning**: a reinforcement-learning agent learns the maze by trial and error, then the rover drives the learned policy (arrows; colour = learned value). If the route gets blocked, it keeps learning from where it is.
-3. **Search algorithm**: any of the 12 (grouped Uninformed / Informed / Dynamic / Local).
+3. **Search algorithm**: any of the 13 (grouped Uninformed / Informed / Dynamic / Hybrid / Local).
 4. **Risk & learning**: *safety weight* slider (0 = shortest route; higher = keep away from walls, boxes, sand and mud),
    *learn risk from experience* switch, *hidden slick patches* (for newly generated arenas), *Forget learned risk*.
 5. **Run**: Start / Pause / Reset, simulation speed 0.25× to 4×, *Obstacle on route*, *Clear obstacles*.
@@ -62,7 +65,7 @@ Toggles: search wave (cells in the order the algorithm expanded them), route, so
 terrain, **route safety score**, measured wheel slip, seconds spent on hidden slick, wall scrapes, and the live **camera feed exactly as the AI sees it** (green box = ArUco marker detected).
 
 **Bottom drawer**
-- **Compare all algorithms**: runs all 12 on the current arena: nodes expanded, frontier (memory), path length, cost, optimal or not, **safety %**, time. Click a row to replay that algorithm's search in 3D.
+- **Compare all algorithms**: runs all 13 on the current arena: nodes expanded, frontier (memory), path length, cost, optimal or not, **safety %**, time. Click a row to replay that algorithm's search in 3D.
 - **Run history**: every finished run (mode, arena, algorithm, time, distance, replans, total nodes expanded…). Use the same seed to compare A* vs D\* Lite in Explore mode, or search vs Q-learning.
 
 ## 4. Algorithms
@@ -79,6 +82,7 @@ terrain, **route safety score**, measured wheel slip, seconds spent on hidden sl
 | | Weighted A\* (w=2) | f = g + 2h | cost ≤ 2 × optimal |
 | | A\* + AC-3 (CSP) | arc consistency removes dead ends, then A\* | yes |
 | Dynamic | D\* Lite | backward incremental search; repairs instead of re-searching | yes |
+| Hybrid | ARIA\* (new, section 6b) | AC-3 pruning + incremental D\* Lite (with cost repair) or A\*, chosen per map | yes |
 | Local | Hill Climbing | always move closer to the goal; no memory | no (gets stuck) |
 | | Simulated Annealing | random moves, uphill moves accepted with p = e^(−Δ/T) | no |
 | Learning | Q-learning | Q(s,a) ← Q + α(r + γ·max Q(s′) − Q) | learns the optimal path |
@@ -103,7 +107,8 @@ Results from `python benchmark.py` (20 mazes per type × medium and large; files
 More findings:
 - **Iterative Deepening** finds optimal-length paths with tiny memory but repeats work: 50 to 150× the expansions of BFS.
 - **Local search** is cheap but unreliable: Hill Climbing succeeds in only 5 % of braided mazes and 0 % of perfect ones.
-- **Q-learning** learns the optimal policy in about **80 to 190 episodes (under 1 s)** on medium mazes. Weighted terrain is the hardest: the cheapest path is not the shortest, so it converges less often.
+- **Q-learning** (`results/C_qlearning.csv`, 25 medium mazes: 5 per type for perfect, braided, weighted, rooms and open) learned the optimal policy in **24 of 25 mazes**, after 50 to 250 episodes (mean about 102, median 100) and 0.06 to 0.39 s of training (mean 0.20 s). The one failure is a weighted-terrain maze (seed 3000), which did not converge: there the cheapest path is not the shortest, so weighted terrain is the hardest case.
+- **Live Q-learning training** runs in a helper process (`ai/qtrain.py`), so it does not compete with the simulation and the web server for the Python GIL. It trains in chunks and keeps refining (bounded) until the greedy route's cost is within 1.001 of the Uniform-Cost optimum.
 - **D\* Lite vs A\* when exploring** (honest result): D\* Lite wins clearly in dead-end-heavy mazes (perfect: 797 vs 1,942 nodes). It roughly ties in braided mazes and rooms, and loses in open fields, where A\*'s searches are already tiny and repairing the old search costs more than starting fresh.
 
 ## 6. Novelty: risk-aware planning with an experience-learned risk map
@@ -154,6 +159,64 @@ Most of the safety comes almost for free because many routes are equally short a
 4. With hidden slick the rover scrapes walls more often (yaw kicks). In arenas without hidden patches there were 0 wall bumps in all automated tests.
 5. Inspiration for the safety-weight and heatmap idea: the NAVIRO project (github.com/kabishS/naviro). The code here is independent. Cite it in the report.
 
+## 6b. Hybrid algorithm: ARIA\* (Adaptive Risk-aware Incremental A\*)
+
+ARIA\* (`ai/aria.py`, algorithm #13, group *Hybrid*) is one planner built from four parts. It keeps one persistent state, diffs the map, the costs and the rover position by itself on every call,
+and returns a path that is **optimal for the current grid and cost** (same cost as Uniform-Cost Search; this is tested, see below).
+
+| Part | What it does | Weakness of another algorithm it covers |
+|---|---|---|
+| 1. Maze analysis | numpy: dead-end ratio (free cells with exactly 1 free neighbour), openness (cells with ≥ 3 free neighbours), share of cells AC-3 pruned | none: gives the switch its inputs (shown in the plan note) |
+| 2. AC-3 pruning, incremental | dead cells count as walls. New walls propagate the same AC-3 rule locally from their neighbours; an opened cell, or a start inside a pruned cell, triggers a full AC-3 run and only the differences go to the search | plain A\* wastes work in dead ends; A\*+AC-3 re-prunes from scratch at every replan |
+| 3. D\* Lite with `update_costs()` | when the cost of entering a cell changes (learned risk!), only the neighbours of that cell are repaired. If a new cost is below the heuristic's minimum cost, the search is rebuilt (keeps h admissible) | D\* Lite as used in `brain.py` rebuilt everything whenever risk changed any cost |
+| 4. Adaptive switch | pruned share ≥ 18 % → forward A\* (larger g first among equal f, from scratch, route reused while it provably stays optimal); otherwise the pruned incremental D\* Lite. Re-evaluated only after 10 % of the free cells changed | A\* is best when little is left after pruning; repair is best when the map keeps changing |
+
+Why the path stays optimal: AC-3 never removes a cell of a simple start→goal path, and a pruning computed for one start stays valid for a new start unless that start is itself pruned (then AC-3 re-runs).
+Blocking cells keeps it valid, opening cells does not (full re-run). D\* Lite is exact for an admissible heuristic. The goal-ward tie-break is only used in the A\* mode: in D\* Lite the second key must stay ascending, otherwise an
+under-consistent state can be left unexpanded, so it is not safe there (explained in a comment in the code).
+
+**Tests** (`python tests/test_aria.py`, also pytest-compatible; 12 tests): one-shot cost equals the UCS cost on 192 random arenas (6 kinds, small and medium, with and without hazards, with random risk costs);
+2,310 incremental replans after random changes (cells blocked, also on the current route; cells opened; costs raised and lowered, also below the minimum; start moved along the route, teleported, set to the goal, or walled in and reconnected) all equal a fresh UCS, including "no path" cases;
+the incremental AC-3 equals a full AC-3 run; repairing costs expands 0.80× the nodes of a rebuild.
+
+**Measured** (`python benchmark_aria.py`, about 30 s, results in `results/E*`; 20 seeds × medium+large for E1, 8 seeds × medium+large for E2/E3, 30 events per dynamic run):
+
+*E1, known map, one shot* (mean nodes expanded; ARIA\* ran in A\* mode because nothing changes afterwards). **Optimal in 240 of 240 runs** (so were A\*, A\*+AC-3 and D\* Lite).
+
+| Maze | A\* | A\*+AC-3 | D\* Lite | ARIA\* |
+|---|---|---|---|---|
+| Perfect | 142.4 | 116.4 | 232.5 | **116.4** |
+| Braided | 108.3 | 105.5 | 182.6 | **105.5** |
+| Open field | 84.8 | 82.1 | 214.1 | **82.1** |
+| Weighted terrain | 135.9 | 134.7 | 193.8 | **134.7** |
+| Heuristic trap | 298.7 | 298.2 | **176.6** | 298.2 |
+| Rooms and doors | 101.4 | 100.7 | 167.6 | **100.7** |
+
+On a known map ARIA\* is just A\*+AC-3: 0.2 to 18 % fewer nodes than A\*, but about 3× the time of plain A\* (1.0 to 1.7 ms against 0.31 to 0.94 ms), because the pruning costs more than it saves on these small grids. In the trap maze D\* Lite expands fewer nodes.
+
+*E2, dynamic* (obstacles appear on the route and disappear again, learned risk raises the cost of route cells; mean total nodes expanded per run, 2,650 replans plus 96 initial plans, all paths optimal):
+
+| Maze | A\* from scratch | D\* Lite (rebuild on cost change) | ARIA\* | Mode chosen |
+|---|---|---|---|---|
+| Perfect | 5,336 | 2,945 | **1,362** | A\* + AC-3 |
+| Braided | 5,297 | 2,763 | **2,171** | D\* Lite |
+| Open field | 4,583 | 1,591 | **1,263** | D\* Lite |
+| Weighted terrain | 5,991 | 2,693 | **2,123** | D\* Lite |
+| Heuristic trap | 5,495 | 1,528 | **1,014** | D\* Lite |
+| Rooms and doors | 5,371 | 1,972 | **1,737** | D\* Lite |
+| **All runs** | 513,171 | 215,881 | **154,695** | |
+
+ARIA\* does 3.3× less work than A\* from scratch and 28 % less than the D\* Lite of `brain.py`. Always using the D\* mode would have been 160,304 nodes, always using the A\* mode 394,875.
+
+**Honest limits.**
+- **Wall-clock time is not better.** In Python, D\* Lite costs about 5 to 7× more time per expanded node than A\* (heap with tuple keys, dictionaries, diffing the map). Over all E2 runs: A\* from scratch 1.59 s, D\* Lite 3.29 s, ARIA\* 3.00 s. ARIA\* is faster than A\* only on perfect mazes (6.9 against 14.6 ms per run, because there it uses the A\* mode on a nearly empty pruned maze). All times are still a few ms per replan (target < 100 ms). The saving is in nodes expanded, the metric used everywhere else in this project.
+- On a known map with no later changes ARIA\* gives no real advantage over A\*+AC-3 and costs more time than A\*.
+- **The switch thresholds come from data, and the data did not support the first idea.** I expected "open map with few dead ends → A\*". Measured: the open field, the trap and the rooms maze are open, yet incremental repair expands 2 to 5× fewer nodes there. The dead-end ratio (leaf cells) and the openness did not separate the cases (open fields and perfect mazes both have about 5 % leaf cells). What separates them is the share of cells AC-3 removes: perfect mazes lose 21 to 77 % (mean 50 %), all other types at most 15 % (mean 0.5 to 7 %). The threshold 18 % lies between the two groups (16 mazes of every type, A\* mode wins in 15 of 16 perfect mazes and in none of the others). Dead-end ratio and openness are still computed, exposed and shown in the note. The threshold has only been tried on these six generators and two sizes; other map families may need other values.
+- In *Explore* mode the unknown map looks open at first, so ARIA\* starts in the D\* mode; the first run of the smoke test showed ARIA\* needing 868 nodes against 6,659 for D\* Lite on the same arena (one run, not a benchmark).
+
+**Novelty (honest).** None of the parts is new: D\* Lite (Koenig & Likhachev, 2002), AC-3 (Mackworth, 1977), larger-g tie-breaking in A\*, and repairing a search after edge-cost changes is standard D\* Lite, and Anytime D\* (Likhachev et al., 2005) is the closest related work.
+What is new is the combination: CSP dead-end pruning that is maintained incrementally and fed to the incremental search as cell updates, using the standard cost repair for the experience-learned risk map in the rover loop (so learning a hazard no longer rebuilds the plan), and a switch between a from-scratch and an incremental search that is chosen from measured data. Say this in the report as an engineering combination with measured results, not as a new algorithm.
+
 ## 7. Measured system performance (simulation)
 - Wi-Fi command latency: ≈ 10 ms (8 ms simulated + processing)
 - **Replanning latency** (obstacle appears → new route at the rover): mean ≈ 73 ms, max 98 ms in tests (≤ 100 ms target)
@@ -166,14 +229,14 @@ Most of the safety comes almost for free because many routes are equally short a
  ┌──────────── laptop (ai/) ─────────────┐         UDP "Wi-Fi"        ┌──────── rover (sim/) ────────┐
  │ camera frame → vision.py (ArUco, map) │  cmd: pose + waypoint ───► │ rover.py firmware:           │
  │ brain.py: plan / explore / Q-learning │                            │  odometry + camera fusion    │
- │   search.py (12 algos), dstar_lite.py │ ◄── telemetry, sonar scans │  fuzzy.py controller         │
+ │   search.py (13 algos), dstar_lite.py │ ◄── telemetry, sonar scans │  fuzzy.py controller         │
  │   qlearning.py                        │      emergency alerts      │  sonar safety stop           │
  └───────────────▲───────────────────────┘                            └──────────────┬───────────────┘
                  │ overhead camera image                                             │ wheel speeds
  ┌───────────────┴───────────────────────────────────────────────────────────────────▼───────────────┐
  │ world.py: arena, obstacles, physics (slip, mud, wall sliding), sonar ray casting, camera render   │
  └───────────────────────────────────────────────────────────────────────────────────────────────────┘
- server.py (Python standard library): REST + live stream (SSE) + camera stream → web/ (three.js 3D UI)
+ server.py (Python standard library): landing page at / , simulator at /app, REST + live stream (SSE) + camera stream → web/ (three.js 3D UI)
 ```
 
 The AI never reads the simulator's internal state. It only gets camera images, UDP telemetry
@@ -186,10 +249,13 @@ run.bat              double-click on Windows: sets up everything and starts the 
 server.py            runs simulation + AI + web server (python server.py --no-hazards for arenas without hidden slick)
 benchmark.py         report benchmarks A-C (CSV + charts in results/)
 benchmark_risk.py    report benchmark D: safety weight sweep + learning from experience
+benchmark_aria.py    report benchmark E: ARIA* vs A*, A*+AC-3, D* Lite (known map, dynamic, mode choice)
 get_three.py         download three.js for offline use
-ai/search.py         the 12 search algorithms + AC-3 + metrics
+ai/search.py         the 13 search algorithms + AC-3 + metrics
 ai/dstar_lite.py     D* Lite incremental planner
+ai/aria.py           ARIA* hybrid planner (AC-3 pruning + D* Lite with cost repair + A*, adaptive switch)
 ai/qlearning.py      tabular Q-learning agent
+ai/qtrain.py         Q-learning training in a helper process (python -m ai.qtrain); refines until greedy cost <= 1.001 x UCS optimum
 ai/mazes.py          the 6 maze/arena generators (+ descriptions)
 ai/vision.py         ArUco pose + map/terrain classification from the camera image
 ai/risk.py           static risk, slip + contact learning, risk-aware cost
@@ -198,25 +264,45 @@ sim/world.py         physics, sensors, camera rendering
 sim/rover.py         ESP32 firmware (UDP, odometry, sensor fusion, safety) + physics loop
 sim/fuzzy.py         fuzzy wall-centering controller
 sim/config.py        all parameters (noise, speeds, ports, latency)
-web/                 index.html, style.css, app.js (UI), scene3d.js (three.js scene)
+web/                 landing.html, landing.css, landing.js (landing page at /), hero3d.js (landing 3D hero), theme.css (shared look)
+                     index.html, style.css, app.js (simulator UI at /app), scene3d.js (three.js scene)
 tests/smoke_test.py  automated end-to-end test of every mode (no browser needed)
+tests/test_aria.py   ARIA* correctness: optimal vs Uniform-Cost on random arenas and after random changes (pytest or plain python)
+tests/test_ports.py  exclusive UDP ports, two servers side by side, clear message when ports are taken
+tests/test_web.py    landing page, /app and static assets are served
+tests/test_qlearn.py Q-learning: policy quality, re-learning after a block, helper process equals in-process training, cancel, no orphan process
 results/             benchmark output
 ```
 
+## 9b. Running the tests
+
+```
+python tests/smoke_test.py     # end-to-end test of every mode, no browser needed (uses UDP ports 5205/5206)
+python tests/test_aria.py      # ARIA* correctness
+python tests/test_ports.py     # UDP port handling
+python tests/test_web.py       # landing page + /app + assets
+python tests/test_qlearn.py    # Q-learning and the training helper process
+```
+The four `test_*.py` files also work with `pytest tests/`.
+
 ## 10. Demo script for the presentation (about 8 min)
+0. Open **http://localhost:8000**, scroll through the landing page, then click **Launch simulator** (http://localhost:8000/app).
 1. **Trap, medium, seed 7, Plan, Greedy** → Start: the search wave rushes into the cup. Switch to **A\***, Reset, Start: optimal. Switch to **Hill Climbing**: it gets stuck in the cup.
 2. **Compare all algorithms** on the same arena → table + chart; click rows to replay searches in 3D.
 3. **Weighted terrain**: BFS vs Uniform-Cost. BFS drives through the mud (look at path *cost* and run time).
 4. **Braided**: A\*, Start, then click boxes onto the route → replanning latency under 100 ms.
 5. **Explore, perfect maze, seed 3**: A\* then D\* Lite (Reset between) → Run history shows total nodes expanded.
 6. **Q-learning**: Train → learning curve + policy arrows → Start → block the route → it re-learns.
-7. **Risk & learning (the novelty)**: Braided or Open arena, seed 4, Plan, A\*, *Risk heatmap* on, *Reveal hidden slick* on. Start: the rover drives onto a patch, the live slip reading jumps, a magenta tile appears and the route bends around it.
+7. **ARIA\* (hybrid)**: Braided or Rooms arena, seed 3, Plan, ARIA\*: the purple cells are what AC-3 pruned. Click boxes onto the route, then move the safety weight slider (this changes costs: ARIA\* repairs instead of rebuilding). Run history shows the nodes expanded and the planning note says which mode ARIA\* chose. Then *Compare all algorithms*: ARIA\* has the same optimal cost as A\*.
+8. **Risk & learning (the novelty)**: Braided or Open arena, seed 4, Plan, A\*, *Risk heatmap* on, *Reveal hidden slick* on. Start: the rover drives onto a patch, the live slip reading jumps, a magenta tile appears and the route bends around it.
    Press Reset and Start again: lap 2 avoids the patches (compare *Slick s* in Run history). Then raise the safety weight to 2 and show the route moving away from the walls, and run *Compare all algorithms* to show that BFS and Greedy ignore risk (lower *Safety*).
 
 ## 11. Troubleshooting
-- **Black 3D area / red box at top**: the browser could not load three.js. Connect to the internet or run `python get_three.py` once. If the red box names an error, the panels still work; send the message to the team member owning `scene3d.js`.
+- **http://localhost:8000 shows the landing page, not the simulator**: that is intended. Click *Launch simulator* or open http://localhost:8000/app directly (use your port if you changed it).
+- **Black 3D area / red box at top**: the browser could not load three.js. Connect to the internet or run `python get_three.py` once. If the red box names an error, the panels still work; send the message to the team member owning `scene3d.js` (or `hero3d.js` if the box is on the landing page).
 - **`module 'cv2' has no attribute 'aruco'`**: `pip uninstall opencv-python` then `pip install opencv-contrib-python`.
 - **`run.bat` closes immediately**: open a Command Prompt in this folder and run it there to read the message (usually Python is not on PATH).
+- **"UDP port 5105 is already in use - is another Maze Rover window open?"**: a second copy is running (the rover and the AI talk over UDP ports 5105/5106, and the program refuses to share them, otherwise the rover would not move). Close the other window, or start the second one with its own ports: `python server.py --port 8001 --cmd-port 5205 --telem-port 5206`. `tests/smoke_test.py` already uses 5205/5206, so it can run while the demo is open. The same flags exist as the environment variables `MAZE_CMD_PORT` / `MAZE_TELEM_PORT`.
 - **Port 8000 busy**: `python server.py --port 8080`.
 - **Windows firewall pop-up**: allow Python on private networks (everything runs on 127.0.0.1).
 - **Check everything works without a browser**: `python tests/smoke_test.py`.

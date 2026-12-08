@@ -27,8 +27,10 @@ import cv2
 import numpy as np
 
 from ai import search
+from ai.aria import AriaPlanner
 from ai.dstar_lite import DStarLite
 from ai.qlearning import QLearner
+from ai.qtrain import QTrainer
 from ai.risk import RiskModel
 from ai.vision import Vision
 from sim import config as C
@@ -46,8 +48,7 @@ class Brain(threading.Thread):
         self.lock = threading.RLock()
         self.tx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.rx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self.rx.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        self.rx.bind((C.HOST, C.PORT_TELEM))
+        C.bind_udp(self.rx, C.PORT_TELEM)
         self.rx.setblocking(False)
         self.cmd_addr = (C.HOST, C.PORT_CMD)
         self.alive = True
@@ -62,6 +63,9 @@ class Brain(threading.Thread):
         self.compare = None
         self.compare_version = 0
         self.compare_results = {}
+        self.trainer = QTrainer()               # Q-learning runs in a helper process
+        self.q_job = 0
+        self.q_runs = 0
         self.new_arena()
 
     # ================================================================ setup
@@ -109,8 +113,11 @@ class Brain(threading.Thread):
             self.seen[0, :] = self.seen[-1, :] = self.seen[:, 0] = self.seen[:, -1] = True
             self.belief_version = getattr(self, "belief_version", 0) + 1
             self.dstar = None
+            self.aria = None
             self.alert_cells = []
-            # Q-learning
+            # Q-learning (a job still running for the old maze must not deliver its table)
+            self.trainer.cancel()
+            self.q_job = -1
             self.q = None
             self.q_training = False
             self.q_progress = {}
@@ -121,12 +128,19 @@ class Brain(threading.Thread):
         with self.lock:
             self.mode = mode
             self.reset_run()
+            if mode == "qlearn":
+                self.trainer.start()            # have the helper process ready before Start is pressed
+
+    def close(self):
+        self.alive = False
+        self.trainer.close()
 
     def set_algo(self, algo):
         with self.lock:
             self.algo = algo
             if self.running and self.mode != "qlearn":
                 self.dstar = None
+                self.aria = None
                 self._replan("algorithm changed")
 
     def set_risk(self, weight=None, learn=None):
@@ -155,6 +169,7 @@ class Brain(threading.Thread):
             self.path = []
             self.plan_grid = None
             self.dstar = None
+            self.aria = None
 
     def pause(self):
         with self.lock:
@@ -200,6 +215,12 @@ class Brain(threading.Thread):
                 res.path_cost = search.path_cost(cost, p)
             res.time_ms = (time.perf_counter() - t0) * 1e3
             res.note = "incremental repair" if before else "initial search"
+        elif self.algo == "aria":
+            # persistent hybrid planner: diffs grid / cost / start itself, so learned-risk
+            # cost changes are repaired instead of rebuilt
+            if self.aria is None or self.aria.goal != tuple(self.goal):
+                self.aria = AriaPlanner(self.goal)
+            res = self.aria.plan(grid, cost, rc)
         else:
             res = search.run(self.algo, grid, cost, rc, self.goal)
         self.plan_msg = None
@@ -337,37 +358,45 @@ class Brain(threading.Thread):
         start = from_cell or (cell_of(self.pose[0], self.pose[1]) if self.pose else self.start_cell)
         grid[start] = 0
         old = self.q if keep else None
+        self.q_runs += 1
+        seed = self.epoch * 1000 + self.q_runs
+        q = QLearner(grid, cost, start, self.goal, seed=seed)       # holds the result in this process
+        spec = {"grid": grid, "cost": cost, "start": start, "goal": self.goal, "seed": seed, "episodes": episodes}
+        base = 0
+        if old is not None and old.Q.shape == q.Q.shape:            # keep what was learned
+            q.Q[:] = old.Q
+            q.history = list(old.history)
+            q.episode = base = old.episode
+            spec.update(Q0=old.Q.copy(), episode0=old.episode, eps_start=0.4, eps_end=0.03)
+        planned = episodes + base
 
-        def work():
-            self.q_training = True
-            q = QLearner(grid, cost, start, self.goal, seed=self.epoch)
-            if old is not None and old.Q.shape == q.Q.shape:
-                q.Q[:] = old.Q                      # keep what was learned
-                q.history = list(old.history)
-                q.episode = old.episode
-            chunk = 50
-            done = 0
-            t0 = time.perf_counter()
-            while done < episodes and self.alive:
-                if old is None:
-                    q.train(chunk, phase_total=episodes, phase_done=done)
-                else:                                   # continue learning from the new start
-                    q.train(chunk, eps_start=0.4, eps_end=0.03, phase_total=episodes, phase_done=done)
-                done += chunk
-                path, ok = q.greedy_path()
-                with self.lock:
-                    self.q = q
-                    h = q.history
-                    self.q_progress = {"episode": q.episode, "planned": episodes + (old.episode if old else 0),
-                                       "epsilon": round(q.epsilon, 3),
-                                       "curve": [[i + 1, s, rw] for i, (s, rw, _) in enumerate(h)][::max(1, len(h) // 300)],
-                                       "converged": ok, "train_s": round(time.perf_counter() - t0, 2),
-                                       "policy_len": len(path) - 1 if ok else None}
-                    self.q_version += 1
+        def on_msg(job, msg):
             with self.lock:
-                self.q_training = False
+                if job != self.q_job:                               # reset / new maze / newer job
+                    return
+                if "error" in msg:
+                    self.q_training = False
+                    self.status = "Q-learning failed: " + msg["error"]
+                    self.q_version += 1
+                    return
+                q.Q[:] = msg["Q"]
+                q.episode, q.epsilon = msg["episode"], msg["epsilon"]
+                q.history.extend(msg["hist"])
+                h = q.history
+                self.q = q
+                self.q_progress = {"episode": q.episode, "planned": max(planned, q.episode),
+                                   "epsilon": round(q.epsilon, 3), "phase": msg["phase"],
+                                   "curve": [[i + 1, s, rw] for i, (s, rw, _) in enumerate(h)][::max(1, len(h) // 300)],
+                                   "converged": msg["converged"], "train_s": msg["train_s"],
+                                   "policy_len": msg["policy_len"], "policy_cost": msg["policy_cost"],
+                                   "optimal_cost": msg["optimal_cost"], "optimality": msg["optimality"]}
+                if msg["done"]:
+                    self.q_training = False
                 self.q_version += 1
-        threading.Thread(target=work, daemon=True).start()
+
+        with self.lock:
+            self.q_training = True
+            self.q_job = self.trainer.submit(spec, on_msg)
 
     # ================================================================ comparison (known map)
     def run_compare(self):

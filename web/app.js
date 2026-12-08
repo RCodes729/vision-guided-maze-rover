@@ -28,6 +28,7 @@ async function boot() {
   catalog = await api.get("/api/catalog");
   fillSelects();
   wireControls();
+  wireCollapsible();
   await load3D();
   connect();
 }
@@ -59,6 +60,7 @@ function fillSelects() {
     groups[a.group].appendChild(new Option(a.name, a.key));
   }
   algo.value = "astar";
+  $("btn-compare").textContent = compareLabel();
   showMazeInfo(); showAlgoInfo();
   buildLegend();
 }
@@ -72,10 +74,32 @@ function showAlgoInfo() {
   $("algo-info").innerHTML = a ? `<b>${a.group}.</b> ${a.desc}` : "";
 }
 function buildLegend() {
-  const items = [["#52657a", "wall"], ["#e0408f", "learned hazard"], ["#d9532f", "obstacle"], ["#6b4526", "mud ×5"], ["#d8b45a", "sand ×2"],
-    ["#2f7fe0", "start"], ["#2fdc7f", "goal"], ["#19e3f0", "route"], ["#3b6fd6", "searched (forward)"],
-    ["#f08a24", "searched (backward)"], ["#8a5cf6", "pruned by AC-3"], ["#f5a524", "wall found by sonar"]];
+  const items = [["#1b2757", "wall"], ["#e0408f", "learned hazard"], ["#8b5cf6", "obstacle"], ["#6b4526", "mud ×5"], ["#d8b45a", "sand ×2"],
+    ["#3b82f6", "start"], ["#34d399", "goal"], ["#19e3f0", "route"], ["linear-gradient(90deg,#22d3ee,#8b5cf6)", "searched (forward)"],
+    ["#f08a24", "searched (backward)"], ["#64748b", "pruned by AC-3"], ["#f5a524", "wall found by sonar"]];
   $("legend").innerHTML = items.map(([c, t]) => `<span><i style="background:${c}"></i>${t}</span>`).join("");
+}
+
+// panel sections fold away when their heading is clicked (UI only)
+function wireCollapsible() {
+  document.querySelectorAll(".panel section").forEach(sec => {
+    const h = sec.querySelector(":scope > h3");
+    if (!h) return;
+    h.tabIndex = 0;
+    h.setAttribute("role", "button");
+    h.title = "Click to fold or unfold";
+    const toggle = () => { const c = sec.classList.toggle("collapsed"); h.setAttribute("aria-expanded", String(!c)); };
+    h.setAttribute("aria-expanded", "true");
+    h.onclick = toggle;
+    h.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } };
+  });
+}
+// set text and briefly glow the value when it changed
+function setFlash(id, text) {
+  const el = $(id), t = String(text);
+  if (el.textContent === t) return;
+  el.textContent = t;
+  el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");
 }
 
 function wireControls() {
@@ -132,7 +156,7 @@ function readFlags() {
 function connect() {
   const es = new EventSource("/events");
   es.onmessage = (ev) => { live = JSON.parse(ev.data); onLive(live); };
-  es.onerror = () => { $("status").textContent = "connection lost - is server.py running?"; $("status").className = "status bad"; };
+  es.onerror = () => { $("status").textContent = "connection lost - is server.py running?"; $("status").className = "status bad"; $("pill-status").textContent = "connection lost"; $("pill").className = "glass-pill bad"; };
 }
 
 function once(key, fn, gap = 0) {
@@ -202,7 +226,7 @@ function onLive(L) {
   }
   if (v.compare !== ver.compare) {
     ver.compare = v.compare;
-    once("compare", async () => { const d = await api.get("/api/compare"); compareData = d.compare; renderCompare(); $("btn-compare").textContent = "Run all 12 algorithms on this arena"; });
+    once("compare", async () => { const d = await api.get("/api/compare"); compareData = d.compare; renderCompare(); $("btn-compare").textContent = compareLabel(); });
   }
   if (v.history !== ver.history) {
     ver.history = v.history;
@@ -212,6 +236,7 @@ function onLive(L) {
 }
 
 // ------------------------------------------------------------------ panels
+function compareLabel() { return `Run all ${catalog.algorithms.length} algorithms on this arena`; }
 function algoName(key) { const a = catalog.algorithms.find(x => x.key === key); return a ? a.name : key; }
 
 function renderStatus(L) {
@@ -221,15 +246,20 @@ function renderStatus(L) {
   st.className = "status" + (b.status.startsWith("goal") ? " goal" : /stuck|no path|error|lost|not visible/.test(b.status) ? " bad" : "");
   $("st-mode").textContent = { plan: "Plan (known map)", explore: "Explore (unknown map)", qlearn: "Q-learning" }[b.mode];
   $("st-algo").textContent = b.mode === "qlearn" ? "Q-learning policy" : algoName(b.algo);
+  // compact status pill at the top of the view
+  $("pill-mode").textContent = { plan: "Plan", explore: "Explore", qlearn: "Q-learning" }[b.mode];
+  $("pill-algo").textContent = b.mode === "qlearn" ? "Q-learning policy" : algoName(b.algo);
+  $("pill-status").textContent = b.status;
+  $("pill").className = "glass-pill" + (b.running ? " run" : "") + (st.classList.contains("goal") ? " goal" : st.classList.contains("bad") ? " bad" : "");
   $("st-time").textContent = m.run_time_s != null ? `${m.run_time_s.toFixed(1)} s (sim)` : "–";
   document.querySelectorAll("#mode-seg button").forEach(x => x.classList.toggle("on", x.dataset.mode === b.mode));
   $("mode-info").innerHTML = MODE_INFO[b.mode];
   $("algo-section").classList.toggle("hidden", b.mode === "qlearn");
   $("q-section").classList.toggle("hidden", b.mode !== "qlearn");
   if (document.activeElement !== $("algo") && $("algo").value !== b.algo) { $("algo").value = b.algo; showAlgoInfo(); }
-  $("m-expanded").textContent = m.expanded_total.toLocaleString();
-  $("m-replans").textContent = m.replans;
-  $("m-planms").textContent = m.plan_ms_total.toFixed(1);
+  setFlash("m-expanded", m.expanded_total.toLocaleString());
+  setFlash("m-replans", m.replans);
+  setFlash("m-planms", m.plan_ms_total.toFixed(1));
   $("m-percms").textContent = m.perception_ms.toFixed(1);
   const reasons = Object.entries(m.reasons || {}).map(([k, v]) => `${k}: ${v}`).join(" · ");
   $("reasons").textContent = reasons ? "Replan causes - " + reasons : "";
@@ -251,7 +281,7 @@ function renderStatus(L) {
   const rk = b.risk;
   const sf = rk.path_safety;
   $("m-safety").innerHTML = sf != null ? `<span class="${sf >= 80 ? "safe-hi" : sf >= 60 ? "safe-mid" : "safe-lo"}">${sf.toFixed(0)}%</span>` : "–";
-  $("m-learned").textContent = rk.learned_cells;
+  setFlash("m-learned", rk.learned_cells);
   $("m-slip").textContent = L.brain.running ? `${(rk.slip_est * 100).toFixed(0)} %` : "–";
   $("m-slick").textContent = hidden.length ? `${L.rover.slick_s.toFixed(1)} s (${L.rover.slick_entries}×)` : "no hidden patches";
   $("m-scrape").textContent = L.rover.scrapes;
@@ -334,7 +364,7 @@ function drawCompareChart() {
   const mx = Math.max(...rows.map(r => r.expanded), 1);
   const log = mx / Math.max(1, Math.min(...rows.map(r => r.expanded))) > 30;
   const f = v => log ? Math.log10(1 + v) / Math.log10(1 + mx) : v / mx;
-  const colors = { Uninformed: "#3b82f6", Informed: "#19c3d1", Dynamic: "#f08a24", Local: "#a78bfa" };
+  const colors = { Uninformed: "#3b82f6", Informed: "#19c3d1", Dynamic: "#f08a24", Hybrid: "#34d399", Local: "#a78bfa" };
   ctx.font = "11px sans-serif";
   ctx.fillStyle = "#7d8b99";
   ctx.fillText(`Nodes expanded${log ? " (log scale)" : ""}`, 8, 14);

@@ -45,34 +45,51 @@ class QLearner:
     def train(self, episodes, eps_start=1.0, eps_end=0.02, phase_total=None, phase_done=0):
         """Run `episodes` more episodes. Epsilon decays linearly from eps_start
         to eps_end over the first 70 % of a training phase of `phase_total`
-        episodes, of which `phase_done` are already done (chunked training)."""
+        episodes, of which `phase_done` are already done (chunked training).
+
+        The inner loop works on plain Python lists and pre-drawn random numbers:
+        it is ~4x faster than indexing numpy scalars one step at a time."""
         total = phase_total or episodes
-        Q, nxt, rew, rng = self.Q, self.next, self.reward, self.rng
-        gr, gc = self.goal
+        H, W = self.grid.shape
+        Qs = self.Q.reshape(-1, 4).tolist()
+        nxt = (self.next[..., 0] * W + self.next[..., 1]).reshape(-1, 4).tolist()
+        rew = self.reward.reshape(-1, 4).tolist()
+        goal = self.goal[0] * W + self.goal[1]
+        s0 = self.start[0] * W + self.start[1]
+        alpha, gamma, rng, max_steps = self.alpha, self.gamma, self.rng, self.max_steps
         for i in range(episodes):
             frac = (phase_done + i) / (0.7 * total)
-            self.epsilon = max(eps_end, eps_start * (1.0 - frac))
-            r, c = self.start
+            eps = self.epsilon = max(eps_end, eps_start * (1.0 - frac))
+            u = rng.random((max_steps, 2)).tolist()
+            s = s0
             ret, steps, reached = 0.0, 0, False
-            while steps < self.max_steps:
-                if rng.random() < self.epsilon:
-                    a = int(rng.integers(4))
+            while steps < max_steps:
+                u1, u2 = u[steps]
+                row = Qs[s]
+                if u1 < eps:
+                    a = int(u2 * 4)
                 else:
-                    q = Q[r, c]
-                    a = int(rng.choice(np.flatnonzero(q == q.max())))
-                nr, nc = nxt[r, c, a]
-                rw = rew[r, c, a]
-                done = (nr == gr and nc == gc)
-                target = rw if done else rw + self.gamma * Q[nr, nc].max()
-                Q[r, c, a] += self.alpha * (target - Q[r, c, a])
-                ret += rw
-                steps += 1
-                r, c = nr, nc
-                if done:
+                    m = max(row)
+                    if row.count(m) == 1:
+                        a = row.index(m)
+                    else:
+                        ties = [k for k in range(4) if row[k] == m]
+                        a = ties[int(u2 * len(ties))]
+                n = nxt[s][a]
+                rw = rew[s][a]
+                if n == goal:
+                    row[a] += alpha * (rw - row[a])
+                    ret += rw
+                    steps += 1
                     reached = True
                     break
+                row[a] += alpha * (rw + gamma * max(Qs[n]) - row[a])
+                ret += rw
+                steps += 1
+                s = n
             self.episode += 1
             self.history.append((steps, round(ret, 1), reached))
+        self.Q[:] = np.asarray(Qs, np.float64).reshape(H, W, 4)
         return self.history[-episodes:]
 
     def greedy_path(self):

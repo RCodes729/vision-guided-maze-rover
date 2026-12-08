@@ -3,14 +3,18 @@
 Starts everything locally:
   * the simulated world + rover firmware (sim thread)
   * the AI brain (vision + search / exploration / Q-learning)
-  * a small web server (Python standard library only) that serves the 3D
-    interface at http://localhost:8000 and streams live state to it.
+  * a small web server (Python standard library only) that serves the landing
+    page at http://localhost:8000 and the 3D simulator at /app, and streams
+    live state to it.
 """
 import argparse
 import json
 import mimetypes
 import os
 import random
+import re
+import socket
+import sys
 import threading
 import time
 import webbrowser
@@ -25,6 +29,8 @@ from sim.rover import Firmware, SimLoop
 from sim.world import World, cell_of
 
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
+RESULTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "results")
+RESULT_NAME = re.compile(r"^[A-Za-z0-9_\-]+\.png$")      # no slashes, dots or encodings: no path traversal
 
 
 class App:
@@ -174,14 +180,36 @@ def make_handler(app):
             self.end_headers()
             self.wfile.write(data)
 
+        def _result_png(self, name):
+            """Benchmark charts for the landing page: plain file names ending in .png only."""
+            if not RESULT_NAME.fullmatch(name):
+                self.send_error(404)
+                return
+            full = os.path.join(RESULTS, name)
+            if not os.path.isfile(full):
+                self.send_error(404)
+                return
+            with open(full, "rb") as f:
+                data = f.read()
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(data)
+
         def do_GET(self):
             u = urlparse(self.path)
             p = u.path
             b = app.brain
-            if p in ("/", "/index.html"):
+            if p == "/":
+                return self._file("landing.html")
+            if p in ("/app", "/app/", "/index.html"):
                 return self._file("index.html")
             if p.startswith("/static/"):
                 return self._file(p[len("/static/"):])
+            if p.startswith("/results/"):
+                return self._result_png(p[len("/results/"):])
             if p == "/api/catalog":
                 return self._json(app.catalog())
             if p == "/api/maze":
@@ -253,6 +281,17 @@ def make_handler(app):
     return Handler
 
 
+class ExclusiveHTTPServer(ThreadingHTTPServer):
+    """On Windows SO_REUSEADDR lets a second server bind a port that is already
+    listening, so use SO_EXCLUSIVEADDRUSE there and refuse to share the port."""
+    allow_reuse_address = not hasattr(socket, "SO_EXCLUSIVEADDRUSE")
+
+    def server_bind(self):
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=C.HTTP_PORT)
@@ -261,10 +300,20 @@ def main():
     ap.add_argument("--seed", type=int, default=None)
     ap.add_argument("--no-browser", action="store_true")
     ap.add_argument("--no-hazards", action="store_true", help="no hidden slick patches in generated arenas")
+    ap.add_argument("--cmd-port", type=int, default=C.PORT_CMD, help="UDP port brain -> rover (default %(default)s)")
+    ap.add_argument("--telem-port", type=int, default=C.PORT_TELEM, help="UDP port rover -> brain (default %(default)s)")
     args = ap.parse_args()
+    C.PORT_CMD, C.PORT_TELEM = args.cmd_port, args.telem_port     # read by Firmware and Brain
 
-    app = App(args.maze, args.size, args.seed, hazards=not args.no_hazards)
-    server = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(app))
+    try:
+        app = App(args.maze, args.size, args.seed, hazards=not args.no_hazards)
+    except C.PortInUse as e:
+        sys.exit(f"ERROR: {e}")
+    try:
+        server = ExclusiveHTTPServer(("127.0.0.1", args.port), make_handler(app))
+    except OSError as e:
+        sys.exit(f"ERROR: HTTP port {args.port} is already in use - is another Maze Rover window open? "
+                 f"Close it or start with --port <other> ({e})")
     server.daemon_threads = True
     url = f"http://localhost:{args.port}"
     print(f"Maze Rover running at {url}   (Ctrl+C to stop)")
@@ -275,7 +324,7 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
-        app.brain.alive = False
+        app.brain.close()
         app.sim.running = False
         server.server_close()
 

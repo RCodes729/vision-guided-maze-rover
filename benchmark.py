@@ -1,10 +1,10 @@
 """Benchmarks for the report.   python benchmark.py   (about 2-4 minutes)
 
-A. Known map, one-shot search: all 12 algorithms on every maze type
+A. Known map, one-shot search: all 13 algorithms on every maze type
    -> which algorithm wins on which kind of maze
 B. Unknown map (explore mode, grid level): the agent senses walls up to 2
    cells away and replans whenever its route is blocked.
-   A* from scratch vs D* Lite (incremental) vs BFS
+   A* from scratch vs D* Lite (incremental) vs BFS vs ARIA* (hybrid)
 C. Q-learning: episodes needed until the learned policy is optimal
 
 Outputs go to results/: CSV files + PNG charts.
@@ -18,6 +18,7 @@ import time
 import numpy as np
 
 from ai import search
+from ai.aria import AriaPlanner
 from ai.dstar_lite import DStarLite
 from ai.mazes import generate, TYPES
 from ai.qlearning import QLearner
@@ -91,6 +92,11 @@ def explore_run(truth, cost, start, goal, method):
         d.compute()
         expanded, replans = d.expanded, 1
         path = d.path()
+    elif method == "aria":
+        d = AriaPlanner(goal)
+        r = d.plan(belief, unit, pos)
+        expanded, replans = r.expanded, 1
+        path = r.path
     else:
         fn = search.astar if method == "astar" else search.bfs
         r = fn(belief, unit, pos, goal)
@@ -117,6 +123,15 @@ def explore_run(truth, cost, start, goal, method):
                 path = d.path()
             else:
                 path = path[path.index(pos):]
+        elif method == "aria":
+            if changes:
+                r = d.plan(belief, unit, pos)
+                expanded += r.expanded
+                if blocked:
+                    replans += 1
+                path = r.path
+            else:
+                path = path[path.index(pos):]
         else:
             if blocked:
                 fn = search.astar if method == "astar" else search.bfs
@@ -135,7 +150,7 @@ def bench_explore(n_mazes, sizes):
         for size in sizes:
             for i in range(n_mazes):
                 a = generate(kind, size, seed=2000 + i)
-                for m in ("bfs", "astar", "dstar"):
+                for m in ("bfs", "astar", "dstar", "aria"):
                     r = explore_run(a.grid, a.cost, a.start, a.goal, m)
                     if r:
                         rows.append({"maze": kind, "size": size, "seed": a.seed, "method": m, **r})
@@ -226,11 +241,11 @@ def charts(summary, explore_rows, q_rows, curves):
     if explore_rows:
         fig, ax = plt.subplots(figsize=(8, 4.5))
         kinds_b = sorted({r["maze"] for r in explore_rows}, key=list(TYPES).index)
-        methods = [("bfs", "BFS (replan from scratch)"), ("astar", "A* (replan from scratch)"), ("dstar", "D* Lite (incremental)")]
+        methods = [("bfs", "BFS (replan from scratch)"), ("astar", "A* (replan from scratch)"), ("dstar", "D* Lite (incremental)"), ("aria", "ARIA* (hybrid)")]
         for j, (m, label) in enumerate(methods):
             vals = [st.mean(r["expanded"] for r in explore_rows if r["maze"] == k and r["method"] == m) for k in kinds_b]
-            ax.bar(np.arange(len(kinds_b)) + j * 0.27, vals, 0.27, label=label)
-        ax.set_xticks(np.arange(len(kinds_b)) + 0.27, [TYPES[k]["name"].split(" (")[0] for k in kinds_b])
+            ax.bar(np.arange(len(kinds_b)) + j * 0.2, vals, 0.2, label=label)
+        ax.set_xticks(np.arange(len(kinds_b)) + 0.3, [TYPES[k]["name"].split(" (")[0] for k in kinds_b])
         ax.set_ylabel("total nodes expanded over the whole run")
         ax.set_yscale("log")
         ax.set_title("Exploring an unknown maze: total planning work")
@@ -297,7 +312,7 @@ def main():
     print("\n=== B. Unknown map: mean total nodes expanded / replans ===")
     for kind in sorted({r["maze"] for r in ex}, key=list(TYPES).index):
         line = f"{kind:9s}"
-        for m in ("bfs", "astar", "dstar"):
+        for m in ("bfs", "astar", "dstar", "aria"):
             sel = [r for r in ex if r["maze"] == kind and r["method"] == m]
             line += f"   {m}: {st.mean(r['expanded'] for r in sel):8.0f} exp, {st.mean(r['replans'] for r in sel):5.1f} replans"
         print(line)

@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <title>Vision-Guided Maze Rover · 3D</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#070b18">
+<link rel="stylesheet" href="/static/theme.css">
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
@@ -17,7 +19,8 @@
 <!-- ======================= LEFT: controls ======================= -->
 <aside id="left" class="panel">
   <header>
-    <div class="logo">MAZE<span>ROVER</span></div>
+    <a class="home" href="/" title="Back to the landing page">&larr; Home</a>
+    <div class="logo"><i class="mark" aria-hidden="true"></i>MAZE<span>ROVER</span></div>
     <div class="sub">Vision-guided AI navigation · 3D simulation</div>
   </header>
 
@@ -30,7 +33,7 @@
       <label>Size <select id="maze-size"></select></label>
       <label>Seed <input id="maze-seed" type="number" placeholder="random"></label>
     </div>
-    <button id="btn-new" class="wide">Generate arena</button>
+    <button id="btn-new" class="wide go" title="Build a new arena with the chosen type, size and seed">Generate arena</button>
     <div id="maze-info" class="info"></div>
   </section>
 
@@ -78,16 +81,16 @@
   <section>
     <h3>5 · Run</h3>
     <div class="row">
-      <button id="btn-start" class="go">▶ Start</button>
-      <button id="btn-pause">❚❚ Pause</button>
-      <button id="btn-reset">↺ Reset</button>
+      <button id="btn-start" class="go" title="Plan and drive to the goal"><svg class="bi" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></svg>Start</button>
+      <button id="btn-pause" title="Pause the rover"><svg class="bi" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg>Pause</button>
+      <button id="btn-reset" title="Put the rover back at the start"><svg class="bi" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 3-6.2M4 4v5h5"/></svg>Reset</button>
     </div>
     <label>Simulation speed <span id="speed-val">1×</span>
       <input id="speed" type="range" min="0.25" max="4" step="0.25" value="1">
     </label>
     <div class="row">
-      <button id="btn-obstacle">⬛ Obstacle on route</button>
-      <button id="btn-clear">Clear obstacles</button>
+      <button id="btn-obstacle" title="Drop a box on the planned route"><svg class="bi" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>Obstacle on route</button>
+      <button id="btn-clear" title="Remove every box">Clear obstacles</button>
     </div>
     <div class="hint">Tip: click any free floor tile in the 3D view to add or remove a box.</div>
   </section>
@@ -148,6 +151,11 @@
   </section>
 </aside>
 
+<!-- ======================= top status pill ======================= -->
+<div id="pill" class="glass-pill" title="Current mode · algorithm · status">
+  <i class="dot"></i><b id="pill-mode">–</b><span class="sep">·</span><span id="pill-algo">–</span><span class="sep">·</span><span id="pill-status">connecting…</span>
+</div>
+
 <!-- ======================= view toolbar ======================= -->
 <div id="toolbar">
   <div class="seg small" id="view-seg">
@@ -174,7 +182,7 @@
   <div class="drawer-body">
     <div data-pane="compare">
       <div class="row">
-        <button id="btn-compare" class="go">Run all 12 algorithms on this arena</button>
+        <button id="btn-compare" class="go">Run all algorithms on this arena</button>
         <span class="hint">Click a row to replay that algorithm's search in 3D.</span>
       </div>
       <div class="cmp-wrap">

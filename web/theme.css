@@ -1,0 +1,92 @@
+/* Shared design tokens + small component base ("dark neon glass"), used by the landing page and the simulator.
+   System font stack only: the demo must work offline. */
+:root {
+  /* colour */
+  --bg0: #070b18;
+  --bg1: #0d1330;
+  --text: #e8edff;          /* on --bg1: contrast ~15:1 */
+  --text-2: #b4bedf;        /* ~9:1 */
+  --muted: #94a0c6;         /* ~6.5:1 */
+  --cyan: #22d3ee;
+  --violet: #8b5cf6;
+  --violet-btn: #9b7bf7;    /* gradient end for filled buttons, keeps dark text >= 5:1 */
+  --good: #34d399;
+  --bad: #fb7185;
+  --warn: #fbbf24;
+  --grad: linear-gradient(135deg, var(--cyan), var(--violet));
+  --grad-btn: linear-gradient(135deg, #22d3ee 0%, var(--violet-btn) 100%);
+  --on-grad: #050816;
+
+  /* glass */
+  --glass: rgba(20, 28, 62, 0.52);
+  --glass-strong: rgba(12, 18, 44, 0.78);
+  --glass-hi: rgba(34, 46, 92, 0.55);
+  --line: rgba(150, 175, 255, 0.16);
+  --line-hi: rgba(150, 190, 255, 0.34);
+  --blur: blur(16px) saturate(140%);
+  --glow-in: inset 0 1px 0 rgba(255, 255, 255, 0.07), inset 0 0 28px rgba(34, 211, 238, 0.045);
+  --shadow: 0 10px 40px rgba(2, 4, 16, 0.55);
+  --glow-cyan: 0 0 22px rgba(34, 211, 238, 0.35);
+  --glow-violet: 0 0 22px rgba(139, 92, 246, 0.35);
+
+  /* shape + spacing (4 / 8 px scale) */
+  --r-sm: 8px; --r: 14px; --r-lg: 18px;
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --s7: 48px; --s8: 64px; --s9: 96px;
+
+  /* motion */
+  --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --t-fast: 150ms; --t-mid: 300ms; --t-slow: 600ms;
+
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { background: var(--bg0); }
+body {
+  margin: 0; color: var(--text);
+  background: radial-gradient(1200px 700px at 78% -10%, rgba(139, 92, 246, 0.16), transparent 60%),
+              radial-gradient(900px 600px at 5% 20%, rgba(34, 211, 238, 0.09), transparent 60%),
+              linear-gradient(180deg, var(--bg0), var(--bg1)) fixed;
+}
+.hidden { display: none !important; }
+
+/* frosted glass surface */
+.glass {
+  background: var(--glass); border: 1px solid var(--line); border-radius: var(--r-lg);
+  -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur);
+  box-shadow: var(--glow-in), var(--shadow);
+}
+
+/* buttons */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--s2);
+  font: inherit; font-weight: 600; font-size: 15px; line-height: 1; text-decoration: none; cursor: pointer;
+  padding: 14px 22px; border-radius: 12px; border: 1px solid var(--line-hi);
+  color: var(--text); background: var(--glass-hi);
+  transition: transform var(--t-fast) var(--ease), box-shadow var(--t-mid) var(--ease), background var(--t-mid) var(--ease), border-color var(--t-mid) var(--ease);
+}
+.btn:hover { transform: translateY(-1px); border-color: rgba(34, 211, 238, 0.55); box-shadow: var(--glow-cyan); }
+.btn:active { transform: translateY(0); }
+.btn-primary { background: var(--grad-btn); color: var(--on-grad); border-color: transparent; font-weight: 700;
+  box-shadow: 0 6px 24px rgba(34, 211, 238, 0.25), 0 0 0 1px rgba(255, 255, 255, 0.12) inset; }
+.btn-primary:hover { box-shadow: 0 8px 32px rgba(139, 92, 246, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.2) inset; border-color: transparent; }
+.btn svg { width: 18px; height: 18px; flex: none; }
+
+.icon { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; border-radius: 6px; }
+::selection { background: rgba(139, 92, 246, 0.45); }
+
+.grad-text { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+
+/* scrollbars */
+* { scrollbar-width: thin; scrollbar-color: rgba(150, 175, 255, 0.28) transparent; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: rgba(150, 175, 255, 0.25); border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(150, 175, 255, 0.4); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important; scroll-behavior: auto !important; }
+}

@@ -18,6 +18,7 @@ Syllabus groups
   Uninformed : BFS, DFS, Uniform-Cost (Dijkstra), Iterative Deepening DFS, Bidirectional BFS
   Informed   : Greedy Best-First, A*, Weighted A*, A* + AC-3 pruning (CSP)
   Dynamic    : D* Lite (incremental replanning, see dstar_lite.py)
+  Hybrid     : ARIA* (AC-3 pruning + incremental D* Lite + A*, see aria.py)
   Local      : Hill Climbing, Simulated Annealing
 """
 import heapq
@@ -466,6 +467,11 @@ def _dstar_once(grid, cost, start, goal, **_):
     return _finish(res, t0, cost)
 
 
+def _aria_once(grid, cost, start, goal, **_):
+    from ai.aria import aria_once
+    return aria_once(grid, cost, start, goal)
+
+
 ALGORITHMS = {
     # key: (function, group, display name, short explanation)
     "bfs": (bfs, "Uninformed", "BFS", "Explores in rings. Fewest steps, ignores terrain cost."),
@@ -480,6 +486,7 @@ ALGORITHMS = {
     "dstar": (_dstar_once, "Dynamic", "D* Lite", "Incremental: repairs the old plan when obstacles appear."),
     "hill": (hill_climbing, "Local", "Hill Climbing", "Greedy local moves, no memory: gets stuck in local minima."),
     "anneal": (simulated_annealing, "Local", "Simulated Annealing", "Random moves, sometimes uphill; escapes traps slowly."),
+    "aria": (_aria_once, "Hybrid", "ARIA* (hybrid)", "AC-3 dead-end pruning + incremental D* Lite or A*, chosen per map. Optimal, repairs cost changes."),
 }
 
 

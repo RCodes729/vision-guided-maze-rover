@@ -11,22 +11,55 @@ export function createScene(THREE, el) {
   el.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x0b1016);
-  scene.fog = new THREE.Fog(0x0b1016, 40, 90);
+  // "dark neon glass" look: navy gradient backdrop, fog, emissive edges, additive glows (no post-processing)
+  const bgCanvas = document.createElement("canvas"); bgCanvas.width = 4; bgCanvas.height = 256;
+  const bgCtx = bgCanvas.getContext("2d");
+  const bgGrad = bgCtx.createLinearGradient(0, 0, 0, 256);
+  bgGrad.addColorStop(0, "#070b18"); bgGrad.addColorStop(0.6, "#0a1028"); bgGrad.addColorStop(1, "#0f1638");
+  bgCtx.fillStyle = bgGrad; bgCtx.fillRect(0, 0, 4, 256);
+  const bgTex = new THREE.CanvasTexture(bgCanvas); bgTex.colorSpace = THREE.SRGBColorSpace;
+  scene.background = bgTex;
+  scene.fog = new THREE.Fog(0x0a1029, 40, 90);
   const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.05, 300);
 
-  scene.add(new THREE.HemisphereLight(0xcfe8ff, 0x1a222b, 1.3));
-  scene.add(new THREE.AmbientLight(0xffffff, 0.25));
-  const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+  scene.add(new THREE.HemisphereLight(0xa8c0ff, 0x1a1450, 1.15));
+  scene.add(new THREE.AmbientLight(0xb8c8ff, 0.2));
+  const sun = new THREE.DirectionalLight(0xdfe8ff, 2.0);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   scene.add(sun);
   scene.add(sun.target);
+  const rimLight = new THREE.DirectionalLight(0x22d3ee, 0.55);
+  rimLight.position.set(-20, 8, -20);
+  scene.add(rimLight);
 
   const C = {
-    floor: 0x1d2731, wall: 0x52657a, wallTop: 0x8aa0b6, obstacle: 0xd9532f, mud: 0x6b4526, sand: 0xd8b45a,
-    start: 0x2f7fe0, goal: 0x2fdc7f, path: 0x19e3f0, pruned: 0x8a5cf6, belief: 0xf5a524, unseen: 0x05080b,
+    floor: 0x0c1230, wall: 0x1b2757, wallTop: 0x22d3ee, obstacle: 0x8b5cf6, mud: 0x6b4526, sand: 0xd8b45a,
+    start: 0x3b82f6, goal: 0x34d399, path: 0x19e3f0, pruned: 0x64748b, belief: 0xf5a524, unseen: 0x05070f,
   };
+
+  // soft round glow used by additive sprites / points
+  const glowTex = (() => {
+    const cv = document.createElement("canvas"); cv.width = cv.height = 64;
+    const ctx = cv.getContext("2d");
+    const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+    g.addColorStop(0, "rgba(255,255,255,1)"); g.addColorStop(0.3, "rgba(255,255,255,.5)"); g.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = g; ctx.fillRect(0, 0, 64, 64);
+    const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
+  })();
+  // line segments outlining boxes (top rectangle + vertical edges) merged into one draw call
+  function boxOutlines(cells, half, y0, y1, withBottom) {
+    const v = [];
+    for (const [r, c] of cells) {
+      const x0 = c + 0.5 - half, x1 = c + 0.5 + half, z0 = r + 0.5 - half, z1 = r + 0.5 + half;
+      v.push(x0, y1, z0, x1, y1, z0, x1, y1, z0, x1, y1, z1, x1, y1, z1, x0, y1, z1, x0, y1, z1, x0, y1, z0,
+        x0, y0, z0, x0, y1, z0, x1, y0, z0, x1, y1, z0, x1, y0, z1, x1, y1, z1, x0, y0, z1, x0, y1, z1);
+      if (withBottom) v.push(x0, y0, z0, x1, y0, z0, x1, y0, z0, x1, y0, z1, x1, y0, z1, x0, y0, z1, x0, y0, z1, x0, y0, z0);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(v, 3));
+    return g;
+  }
 
   const dummy = new THREE.Object3D();
   const tmpColor = new THREE.Color();
@@ -47,20 +80,26 @@ export function createScene(THREE, el) {
   function newGroup(name) { disposeGroup(name); const g = new THREE.Group(); groups[name] = g; scene.add(g); return g; }
 
   // ------------------------------------------------------------------ arena
-  let wallMesh = null, ghostMesh = null, floorMesh = null;
+  let wallMesh = null, ghostMesh = null, floorMesh = null, wallGlow = null;
   function setArena(m) {
     G = m.rows;
     const g = newGroup("arena");
     // floor
-    const floorMat = new THREE.MeshStandardMaterial({ color: C.floor, roughness: 0.95 });
+    const floorMat = new THREE.MeshStandardMaterial({ color: C.floor, roughness: 0.9, metalness: 0.2, emissive: 0x060b22 });
     floorMesh = new THREE.Mesh(new THREE.PlaneGeometry(G, G), floorMat);
     floorMesh.rotation.x = -Math.PI / 2;
     floorMesh.position.set(G / 2, 0, G / 2);
     floorMesh.receiveShadow = true;
     g.add(floorMesh);
-    const grid = new THREE.GridHelper(G, G, 0x2c3a47, 0x24303b);
+    // subtle glowing grid + bright arena border
+    const grid = new THREE.GridHelper(G, G, 0x2a8fb0, 0x1c3a78);
+    grid.material.transparent = true; grid.material.opacity = 0.5; grid.material.blending = THREE.AdditiveBlending; grid.material.depthWrite = false;
     grid.position.set(G / 2, 0.002, G / 2);
     g.add(grid);
+    const bv = [0, 0, 0, G, 0, 0, G, 0, 0, G, 0, G, G, 0, G, 0, 0, G, 0, 0, G, 0, 0, 0];
+    const bg = new THREE.BufferGeometry(); bg.setAttribute("position", new THREE.Float32BufferAttribute(bv, 3));
+    const border = new THREE.LineSegments(bg, new THREE.LineBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false }));
+    border.position.y = 0.01; g.add(border);
     // terrain + start/goal pads
     const tiles = [];
     for (let r = 0; r < G; r++) for (let c = 0; c < G; c++) {
@@ -82,7 +121,7 @@ export function createScene(THREE, el) {
     const walls = [];
     for (let r = 0; r < G; r++) for (let c = 0; c < G; c++) if (m.grid[r][c]) walls.push([r, c]);
     const wallGeo = new THREE.BoxGeometry(1, 0.8, 1);
-    wallMesh = new THREE.InstancedMesh(wallGeo, new THREE.MeshStandardMaterial({ color: C.wall, roughness: 0.7, metalness: 0.1 }), walls.length);
+    wallMesh = new THREE.InstancedMesh(wallGeo, new THREE.MeshStandardMaterial({ color: C.wall, roughness: 0.5, metalness: 0.35, emissive: 0x0a1a48 }), walls.length);
     ghostMesh = new THREE.InstancedMesh(wallGeo, new THREE.MeshStandardMaterial({ color: C.wall, transparent: true, opacity: 0.12, depthWrite: false }), walls.length);
     walls.forEach(([r, c], i) => {
       dummy.position.set(c + 0.5, 0.4, r + 0.5); dummy.updateMatrix();
@@ -91,12 +130,21 @@ export function createScene(THREE, el) {
     wallMesh.castShadow = true; wallMesh.receiveShadow = true;
     g.add(wallMesh); g.add(ghostMesh);
     ghostMesh.visible = false;
+    // soft cyan glow on top of the walls + emissive edge lines (one instanced mesh + one line batch)
+    wallGlow = new THREE.Group();
+    const capMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.84, 0.04, 0.84),
+      new THREE.MeshBasicMaterial({ color: C.wallTop, transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false }), walls.length);
+    walls.forEach(([r, c], i) => { dummy.position.set(c + 0.5, 0.82, r + 0.5); dummy.updateMatrix(); capMesh.setMatrixAt(i, dummy.matrix); });
+    wallGlow.add(capMesh);
+    wallGlow.add(new THREE.LineSegments(boxOutlines(walls, 0.49, 0, 0.805, false),
+      new THREE.LineBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false })));
+    g.add(wallGlow);
     // goal beacon
     const beacon = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 3, 24, 1, true),
-      new THREE.MeshBasicMaterial({ color: C.goal, transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false }));
+      new THREE.MeshBasicMaterial({ color: C.goal, transparent: true, opacity: 0.2, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }));
     beacon.position.set(m.goal[1] + 0.5, 1.5, m.goal[0] + 0.5);
     g.add(beacon);
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.32, 0.45, 32), new THREE.MeshBasicMaterial({ color: C.goal, side: THREE.DoubleSide }));
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.32, 0.45, 32), new THREE.MeshBasicMaterial({ color: C.goal, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
     ring.rotation.x = -Math.PI / 2; ring.position.set(m.goal[1] + 0.5, 0.03, m.goal[0] + 0.5);
     g.add(ring);
     groups.arena.userData = { ring, beacon };
@@ -123,11 +171,15 @@ export function createScene(THREE, el) {
     obstacleKey = key;
     const g = newGroup("obstacles");
     if (!list.length) return;
+    // violet "glass" boxes: translucent, emissive, bright edge lines
     const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.86, 0.62, 0.86),
-      new THREE.MeshStandardMaterial({ color: C.obstacle, roughness: 0.6 }), list.length);
+      new THREE.MeshStandardMaterial({ color: C.obstacle, roughness: 0.15, metalness: 0.3, emissive: 0x5b2fd0, emissiveIntensity: 0.55,
+        transparent: true, opacity: 0.78 }), list.length);
     list.forEach(([r, c], i) => { dummy.position.set(c + 0.5, 0.31, r + 0.5); dummy.rotation.set(0, 0, 0); dummy.updateMatrix(); mesh.setMatrixAt(i, dummy.matrix); });
     mesh.castShadow = true;
     g.add(mesh);
+    g.add(new THREE.LineSegments(boxOutlines(list, 0.435, 0.0, 0.62, true),
+      new THREE.LineBasicMaterial({ color: 0xc4b5fd, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false })));
   }
 
   // ------------------------------------------------------------------ rover model
@@ -176,10 +228,39 @@ export function createScene(THREE, el) {
     rover.traverse(o => { if (o.isMesh) o.castShadow = true; });
   })();
 
+  // glow under the rover + a short trail that fades out (one sprite, one Points object)
+  const roverGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0x22d3ee, transparent: true, opacity: 0.6,
+    blending: THREE.AdditiveBlending, depthWrite: false }));
+  roverGlow.scale.set(1.4, 1.4, 1); roverGlow.position.y = 0.16;
+  rover.add(roverGlow);
+  const TRAIL = 22;
+  const trailPos = new Float32Array(TRAIL * 3), trailCol = new Float32Array(TRAIL * 3), trailT = new Float32Array(TRAIL).fill(-1e9);
+  const trailGeo = new THREE.BufferGeometry();
+  trailGeo.setAttribute("position", new THREE.BufferAttribute(trailPos, 3));
+  trailGeo.setAttribute("color", new THREE.BufferAttribute(trailCol, 3));
+  const trail = new THREE.Points(trailGeo, new THREE.PointsMaterial({ size: 0.34, map: glowTex, vertexColors: true, transparent: true,
+    blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true }));
+  trail.frustumCulled = false;
+  scene.add(trail);
+  const trailA = new THREE.Color(0x22d3ee), trailB = new THREE.Color(0x8b5cf6);
+  function updateTrail(now) {
+    const dx = roverPose.x - trailPos[0], dz = roverPose.z - trailPos[2];
+    if (dx * dx + dz * dz > 0.0064) {                       // moved > 0.08 cell since the last sample
+      trailPos.copyWithin(3, 0, (TRAIL - 1) * 3); trailT.copyWithin(1, 0, TRAIL - 1);
+      trailPos[0] = roverPose.x; trailPos[1] = 0.12; trailPos[2] = roverPose.z; trailT[0] = now;
+    }
+    for (let i = 0; i < TRAIL; i++) {
+      const a = Math.max(0, 1 - (now - trailT[i]) / 1100) * 0.85;
+      tmpColor.copy(trailA).lerp(trailB, i / TRAIL).multiplyScalar(a);
+      trailCol[i * 3] = tmpColor.r; trailCol[i * 3 + 1] = tmpColor.g; trailCol[i * 3 + 2] = tmpColor.b;
+    }
+    trailGeo.attributes.position.needsUpdate = true; trailGeo.attributes.color.needsUpdate = true;
+  }
+
   const roverPose = { x: 1.5, z: 1.5, th: 0, tx: 1.5, tz: 1.5, tth: 0, init: false };
   function setRover(p) {
     roverPose.tx = p.x; roverPose.tz = p.y; roverPose.tth = p.theta;
-    if (!roverPose.init) { roverPose.x = p.x; roverPose.z = p.y; roverPose.th = p.theta; roverPose.init = true; }
+    if (!roverPose.init) { roverPose.x = p.x; roverPose.z = p.y; roverPose.th = p.theta; roverPose.init = true; trailT.fill(-1e9); }
   }
   function snapRover() { roverPose.init = false; }
 
@@ -195,7 +276,18 @@ export function createScene(THREE, el) {
   function setSonar(cm) { if (cm) sonarCells = cm.map(v => v / 20); }
 
   // ------------------------------------------------------------------ route
+  let routeDash = null;
+  function dashCanvas() {
+    const cv = document.createElement("canvas"); cv.width = 128; cv.height = 8;
+    const ctx = cv.getContext("2d");
+    const g = ctx.createLinearGradient(0, 0, 128, 0);
+    g.addColorStop(0, "rgba(255,255,255,0)"); g.addColorStop(0.12, "rgba(255,255,255,1)"); g.addColorStop(0.55, "rgba(255,255,255,.9)");
+    g.addColorStop(0.7, "rgba(255,255,255,0)"); g.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = g; ctx.fillRect(0, 0, 128, 8);
+    return cv;
+  }
   function setPath(path) {
+    routeDash = null;
     const g = newGroup("path");
     if (!path || path.length < 2) return;
     const curve = new THREE.CurvePath();
@@ -203,11 +295,20 @@ export function createScene(THREE, el) {
       const a = path[i], b = path[i + 1];
       curve.add(new THREE.LineCurve3(new THREE.Vector3(a[1] + 0.5, 0.06, a[0] + 0.5), new THREE.Vector3(b[1] + 0.5, 0.06, b[0] + 0.5)));
     }
-    const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, Math.max(8, path.length * 4), 0.05, 8, false),
-      new THREE.MeshStandardMaterial({ color: C.path, emissive: C.path, emissiveIntensity: 0.8 }));
+    const segs = Math.max(8, path.length * 4);
+    const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, segs, 0.035, 8, false),
+      new THREE.MeshStandardMaterial({ color: C.path, emissive: C.path, emissiveIntensity: 1.0 }));
     g.add(tube);
+    // flowing dashes: a wider additive tube whose texture scrolls along the route
+    const dash = new THREE.CanvasTexture(dashCanvas());
+    dash.colorSpace = THREE.SRGBColorSpace; dash.wrapS = THREE.RepeatWrapping;
+    dash.repeat.set(Math.max(2, path.length * 0.9), 1);
+    const halo = new THREE.Mesh(new THREE.TubeGeometry(curve, segs, 0.085, 8, false),
+      new THREE.MeshBasicMaterial({ map: dash, color: 0x7df3ff, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }));
+    g.add(halo);
+    routeDash = dash;
     const end = path[path.length - 1];
-    const pin = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.3, 16), new THREE.MeshStandardMaterial({ color: C.path, emissive: C.path, emissiveIntensity: 0.6 }));
+    const pin = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.3, 16), new THREE.MeshStandardMaterial({ color: C.path, emissive: C.path, emissiveIntensity: 0.9 }));
     pin.rotation.x = Math.PI; pin.position.set(end[1] + 0.5, 0.35, end[0] + 0.5);
     g.add(pin);
     g.visible = flags.path;
@@ -224,13 +325,13 @@ export function createScene(THREE, el) {
     const n = order.length;
     if (n) {
       const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.9, 0.03, 0.9),
-        new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.55, depthWrite: false }), n);
+        new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false }), n);
       order.forEach(([r, c, tag], i) => {
         dummy.position.set(c + 0.5, 0.035, r + 0.5); dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
         mesh.setMatrixAt(i, dummy.matrix);
         const t = n > 1 ? i / (n - 1) : 0;
         if (tag === 1) tmpColor.setHSL(0.08 - 0.05 * t, 0.9, 0.55 - 0.15 * t);   // backward search: orange
-        else tmpColor.setHSL(0.62 - 0.12 * t, 0.85, 0.45 + 0.15 * t);             // forward: blue -> cyan
+        else tmpColor.setHSL(0.52 + 0.24 * t, 0.85, 0.5);                          // forward: cyan -> violet
         mesh.setColorAt(i, tmpColor);
       });
       mesh.count = 0;
@@ -239,7 +340,7 @@ export function createScene(THREE, el) {
     }
     if (viz.pruned && viz.pruned.length) {
       const pm = new THREE.InstancedMesh(new THREE.BoxGeometry(0.96, 0.02, 0.96),
-        new THREE.MeshBasicMaterial({ color: C.pruned, transparent: true, opacity: 0.35, depthWrite: false }), viz.pruned.length);
+        new THREE.MeshBasicMaterial({ color: C.pruned, transparent: true, opacity: 0.5, depthWrite: false }), viz.pruned.length);
       viz.pruned.forEach(([r, c], i) => { dummy.position.set(c + 0.5, 0.025, r + 0.5); dummy.updateMatrix(); pm.setMatrixAt(i, dummy.matrix); });
       g.add(pm);
     }
@@ -264,6 +365,7 @@ export function createScene(THREE, el) {
     const active = b && b.active;
     if (ghostMesh) ghostMesh.visible = !!active;
     if (wallMesh) wallMesh.visible = !active;
+    if (wallGlow) wallGlow.visible = !active;
     if (!active) return;
     const seen = new Set(b.seen.map(([r, c]) => r * 1000 + c));
     const walls = b.walls;
@@ -466,6 +568,9 @@ export function createScene(THREE, el) {
       const s = 1 + 0.15 * Math.sin(now / 300);
       groups.arena.userData.ring.scale.set(s, s, s);
     }
+    if (routeDash) routeDash.offset.x -= dt * 0.9;       // flowing route dashes
+    roverGlow.material.opacity = 0.5 + 0.15 * Math.sin(now / 260);
+    updateTrail(now);
     updateCamera(dt);
     renderer.render(scene, camera);
   }

@@ -37,8 +37,7 @@ def theta_axis(theta):
 class Firmware:
     def __init__(self):
         self.rx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self.rx.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        self.rx.bind((C.HOST, C.PORT_CMD))
+        C.bind_udp(self.rx, C.PORT_CMD)
         self.rx.setblocking(False)
         self.tx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.addr = (C.HOST, C.PORT_TELEM)

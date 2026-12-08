@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Vision-Guided Maze Rover</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="A software AI rover that navigates mazes with overhead-camera vision, 13 search algorithms, learning and risk-aware planning.">
+<meta name="theme-color" content="#050816">
+<script>document.documentElement.classList.add("js");</script>
+<link rel="stylesheet" href="/static/theme.css">
+<link rel="stylesheet" href="/static/landing.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></symbol>
+    <symbol id="i-github" viewBox="0 0 24 24"><path d="M9 19c-4 1.3-4-2-6-2.5M15 21v-3.2a2.8 2.8 0 0 0-.8-2.2c2.7-.3 5.5-1.3 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.3 4.3 0 0 0-.1-3.2s-1-.3-3.3 1.3a11.4 11.4 0 0 0-6 0C6.7 2.9 5.7 3.2 5.7 3.2a4.3 4.3 0 0 0-.1 3.2A4.6 4.6 0 0 0 4.3 9.6c0 4.7 2.8 5.7 5.5 6a2.8 2.8 0 0 0-.8 2.2V21"/></symbol>
+    <symbol id="i-prune" viewBox="0 0 24 24"><path d="M12 21V11M12 11L6 5M12 11l6-6M12 15l-4-3"/><circle cx="6" cy="5" r="1.5"/><circle cx="18" cy="5" r="1.5"/></symbol>
+    <symbol id="i-repair" viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.4 2.4-2.6-.6-.6-2.6z"/></symbol>
+    <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r=".8"/></symbol>
+    <symbol id="i-switch" viewBox="0 0 24 24"><path d="M4 8h13l-3-3M20 16H7l3 3"/></symbol>
+  </defs>
+</svg>
+
+<!-- preloader with a real progress counter -->
+<div id="pre" role="status" aria-live="polite">
+  <div class="pre-inner">
+    <div class="pre-brand"><span class="brand-mark" aria-hidden="true"></span>MAZE<span>ROVER</span></div>
+    <div class="pre-count"><b id="pre-num">0</b><i>%</i></div>
+    <div class="pre-bar"><i id="pre-bar"></i></div>
+  </div>
+</div>
+
+<!-- the one fixed 3D world behind everything (CSS illustration shows if WebGL is unavailable) -->
+<div id="world" aria-hidden="true">
+  <div class="fallback">
+    <svg viewBox="0 0 400 320" preserveAspectRatio="xMidYMid slice">
+      <defs>
+        <linearGradient id="g-neon" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient>
+        <linearGradient id="fb-top" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1b2a66"/><stop offset="1" stop-color="#241a5c"/></linearGradient>
+      </defs>
+      <polygon points="260,90 360,148 260,206 160,148" fill="url(#fb-top)" stroke="#22d3ee" stroke-opacity=".5"/>
+      <polygon points="160,148 260,206 260,228 160,170" fill="#0e1538" stroke="#8b5cf6" stroke-opacity=".5"/>
+      <polygon points="360,148 260,206 260,228 360,170" fill="#0a102c" stroke="#8b5cf6" stroke-opacity=".5"/>
+      <polyline class="fb-route" points="190,148 225,168 260,148 295,168 330,148" fill="none" stroke="url(#g-neon)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle class="fb-rover" cx="330" cy="148" r="6" fill="#22d3ee"/>
+    </svg>
+  </div>
+</div>
+<div class="vignette" aria-hidden="true"></div>
+<div class="grain" aria-hidden="true"></div>
+<div id="cursor-dot" aria-hidden="true"></div><div id="cursor-ring" aria-hidden="true"></div>
+<div id="leave" aria-hidden="true"></div>
+
+<!-- nav (hides while scrolling down, returns on scroll up) -->
+<header class="nav glass" id="nav">
+  <a class="brand" href="#hero" aria-label="Maze Rover, top of page"><span class="brand-mark" aria-hidden="true"></span>MAZE<span>ROVER</span></a>
+  <nav class="nav-links" aria-label="Chapters">
+    <a href="#sees">Sees</a><a href="#searches">Searches</a><a href="#learns">Learns</a><a href="#aria">ARIA*</a><a href="#results">Results</a><a href="#finale">Get started</a>
+  </nav>
+  <a class="btn btn-primary btn-sm magnetic" data-launch href="/app">Launch simulator</a>
+</header>
+<ul id="dots" aria-label="Chapter progress">
+  <li><a href="#hero" data-i="0"><span>Intro</span></a></li><li><a href="#sees" data-i="1"><span>Sees</span></a></li><li><a href="#searches" data-i="2"><span>Searches</span></a></li>
+  <li><a href="#learns" data-i="3"><span>Learns</span></a></li><li><a href="#aria" data-i="4"><span>ARIA*</span></a></li><li><a href="#results" data-i="5"><span>Results</span></a></li><li><a href="#finale" data-i="6"><span>Start</span></a></li>
+</ul>
+
+<main>
+<!-- ================= 0 hero ================= -->
+<section class="ch" id="hero" data-ch="0" data-len="200" data-keep="start">
+  <div class="pin">
+    <div class="copy left bare">
+      <p class="eyebrow"><span class="dot"></span>Software AI rover &middot; runs offline on your laptop</p>
+      <h1 class="split">Vision-Guided <span class="grad-text">Maze Rover</span></h1>
+      <p class="lead">A simulated rover that sees the maze from above, plans with 13 search algorithms, learns from experience and steers around risky tiles.</p>
+      <div class="cta">
+        <a class="btn btn-primary magnetic" data-launch href="/app"><svg class="icon"><use href="#i-play"/></svg>Launch simulator</a>
+        <a class="btn magnetic" href="https://github.com/RCodes729/vision-guided-maze-rover/releases/latest" rel="noopener"><svg class="icon"><use href="#i-down"/></svg>Download</a>
+      </div>
+      <a class="gh-link" href="https://github.com/RCodes729/vision-guided-maze-rover" rel="noopener"><svg class="icon"><use href="#i-github"/></svg>View on GitHub</a>
+    </div>
+    <a class="scroll-cue" href="#sees" aria-label="Scroll to the first chapter"><span>Scroll</span><i></i></a>
+  </div>
+</section>
+
+<!-- ================= 1 sees ================= -->
+<section class="ch" id="sees" data-ch="1" data-len="240">
+  <div class="pin">
+    <div class="copy right">
+      <p class="chap"><b>01</b> Sees</p>
+      <h2 class="split">It sees the whole maze from above.</h2>
+      <p>An overhead camera finds the ArUco marker on the rover and reads its position and heading, like GPS for the maze. Terrain is classified from the same image.</p>
+      <ul class="chips"><li>Pose error about 0.02 cell</li><li>6 to 12 ms per frame</li><li>Sand, mud and floor</li></ul>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 2 searches ================= -->
+<section class="ch" id="searches" data-ch="2" data-len="320">
+  <div class="pin">
+    <div class="copy left">
+      <p class="chap"><b>02</b> Searches</p>
+      <h2 class="split">13 ways to find the way.</h2>
+      <p>First breadth-first search floods the maze in every direction. Then A* heads for the goal. Same maze, same shortest route, very different work.</p>
+      <div class="meters">
+        <div><span>BFS expanded</span><b id="m-bfs">0</b></div>
+        <div><span>A* expanded</span><b id="m-astar">0</b></div>
+        <div><span>Route length</span><b id="m-route">0</b></div>
+      </div>
+      <ul class="chips"><li>Explore unknown mazes</li><li>Q-learning</li><li>Live compare of all 13</li></ul>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 3 learns ================= -->
+<section class="ch" id="learns" data-ch="3" data-len="280">
+  <div class="pin">
+    <div class="copy right">
+      <p class="chap"><b>03</b> Learns</p>
+      <h2 class="split">It learns where it slips.</h2>
+      <p>Hidden slick patches make the wheels spin. The rover compares encoders with the camera, flags the tile and plans around it on the next lap. A safety weight trades route length for staying clear.</p>
+      <div class="big-num"><span>Time on slick</span><b id="m-slick">20.0 s</b><small>baseline, then with memory kept (12 arenas, benchmark D)</small></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 4 ARIA* ================= -->
+<section class="ch" id="aria" data-ch="4" data-len="340">
+  <div class="pin">
+    <div class="copy left wide" id="aria-copy">
+      <div class="pane pane-a">
+        <p class="chap"><b>04</b> ARIA*</p>
+        <h2 class="split">Four ideas, one planner.</h2>
+        <ol class="parts" id="parts">
+          <li><svg class="icon"><use href="#i-prune"/></svg><div><b>AC-3 dead-end pruning</b><span>Dead ends count as walls, updated locally.</span></div></li>
+          <li><svg class="icon"><use href="#i-repair"/></svg><div><b>D* Lite repair</b><span>Obstacles and cost changes repair only what they touch.</span></div></li>
+          <li><svg class="icon"><use href="#i-target"/></svg><div><b>A* with goal-ward ties</b><span>Equal estimates prefer nodes nearer the goal.</span></div></li>
+          <li><svg class="icon"><use href="#i-switch"/></svg><div><b>Adaptive switch</b><span>Heavy pruning: A* from scratch. Otherwise: repair.</span></div></li>
+        </ol>
+      </div>
+      <div class="pane pane-b" id="chart" aria-label="Bar chart of total nodes expanded per maze type for A* from scratch, D* Lite and ARIA*">
+        <h3>Nodes expanded in dynamic runs (lower is better)</h3>
+        <ul class="legend"><li><i class="k-astar"></i>A* from scratch</li><li><i class="k-dstar"></i>D* Lite</li><li><i class="k-aria"></i>ARIA*</li></ul>
+        <div class="bars" id="bars"></div>
+        <p class="foot">Source: benchmark E (results/E2_dynamic_summary.csv), mean nodes per run. ARIA* did 3.3&times; less work than A* from scratch. It combines known algorithms; the contribution is the combination, not a new algorithm.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 5 results (pinned horizontal strip) ================= -->
+<section class="ch" id="results" data-ch="5" data-len="480">
+  <div class="pin pin-strip">
+    <div class="strip" id="strip">
+      <div class="strip-title copy bare">
+        <p class="chap"><b>05</b> Results</p>
+        <h2 class="split">Measured, not claimed.</h2>
+        <p>Charts from the project's own benchmark scripts. Keep scrolling, or click one to open it full size.</p>
+      </div>
+      <a class="shot glass" href="/results/A_expanded_vs_bfs.png" target="_blank" rel="noopener"><img src="/results/A_expanded_vs_bfs.png" alt="Benchmark A: nodes expanded compared with breadth-first search"><span>Benchmark A &middot; nodes expanded vs. BFS</span></a>
+      <a class="shot glass" href="/results/A_quality_success.png" target="_blank" rel="noopener"><img src="/results/A_quality_success.png" alt="Benchmark A: path quality and success rate"><span>Benchmark A &middot; path quality and success</span></a>
+      <a class="shot glass" href="/results/B_explore_replanning.png" target="_blank" rel="noopener"><img src="/results/B_explore_replanning.png" alt="Benchmark B: replanning work when exploring unknown mazes"><span>Benchmark B &middot; exploring unknown mazes</span></a>
+      <a class="shot glass" href="/results/C_qlearning_curves.png" target="_blank" rel="noopener"><img src="/results/C_qlearning_curves.png" alt="Benchmark C: Q-learning curves"><span>Benchmark C &middot; Q-learning curves</span></a>
+      <a class="shot glass" href="/results/D_learning.png" target="_blank" rel="noopener"><img src="/results/D_learning.png" alt="Benchmark D: learning risk from experience"><span>Benchmark D &middot; risk learned from experience</span></a>
+      <a class="shot glass" href="/results/D_safety_tradeoff.png" target="_blank" rel="noopener"><img src="/results/D_safety_tradeoff.png" alt="Benchmark D: safety weight trade-off"><span>Benchmark D &middot; safety weight trade-off</span></a>
+      <a class="shot glass" href="/results/E1_known_map.png" target="_blank" rel="noopener"><img src="/results/E1_known_map.png" alt="Benchmark E1: ARIA* on a known map"><span>Benchmark E1 &middot; ARIA* on a known map</span></a>
+      <a class="shot glass" href="/results/E2_dynamic.png" target="_blank" rel="noopener"><img src="/results/E2_dynamic.png" alt="Benchmark E2: dynamic replanning"><span>Benchmark E2 &middot; dynamic replanning</span></a>
+    </div>
+    <div class="strip-bar" aria-hidden="true"><i id="strip-prog"></i></div>
+  </div>
+</section>
+
+<!-- ================= 6 finale ================= -->
+<section class="ch" id="finale" data-ch="6" data-len="220" data-keep="end">
+  <div class="pin pin-finale">
+    <div class="finale">
+      <p class="chap center"><b>06</b> Get started</p>
+      <h2 class="split big">Take it for a drive.</h2>
+      <div class="stats">
+        <div class="stat"><b data-count="13">13</b><span>search algorithms</span></div>
+        <div class="stat"><b data-count="6">6</b><span>maze types</span></div>
+        <div class="stat"><b data-count="3.3" data-decimals="1" data-suffix="&times;">3.3&times;</b><span>less replanning work<br><small>ARIA* vs A* from scratch</small></span></div>
+        <div class="stat"><b data-count="100" data-prefix="&lt; ">&lt; 100</b><span>ms to replan<br><small>obstacle to new route</small></span></div>
+      </div>
+      <ol class="steps">
+        <li><span>1</span>Download the zip</li><li><span>2</span>Double-click <code>run.bat</code></li><li><span>3</span>The browser opens</li>
+      </ol>
+      <p class="req">Needs Python 3.10 or newer. The first start installs the packages once; after that it works offline.</p>
+      <div class="cta center">
+        <a class="btn btn-primary btn-lg magnetic" data-launch href="/app"><svg class="icon"><use href="#i-play"/></svg>Launch simulator</a>
+        <a class="btn btn-lg magnetic" href="https://github.com/RCodes729/vision-guided-maze-rover/releases/latest" rel="noopener"><svg class="icon"><use href="#i-down"/></svg>Download</a>
+      </div>
+    </div>
+    <footer class="footer">
+      <a class="gh-link" href="https://github.com/RCodes729/vision-guided-maze-rover" rel="noopener"><svg class="icon"><use href="#i-github"/></svg>GitHub</a>
+      <span>Vision-Guided Maze Rover &middot; Course project, SEM-III Artificial Intelligence</span>
+      <span>Safety-weight / heatmap idea inspired by NAVIRO (github.com/kabishS/naviro).</span>
+    </footer>
+  </div>
+</section>
+</main>
+
+<script type="module" src="/static/landing.js"></script>
+</body>
+</html>
