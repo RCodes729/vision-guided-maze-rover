@@ -1,5 +1,11 @@
 # Vision-Guided Autonomous Maze Rover: 3D AI Edition
 
+- **Course:** Artificial Intelligence, Semester III, Instructor: Dr. Sohail Iqbal
+- **Team:** Rehan Ahmed (553327), M Hassan (540896), M Abdullah Cheema (551210)
+- **GitHub:** https://github.com/RCodes729/vision-guided-maze-rover
+- **YouTube demo video:** `YOUTUBE_LINK_HERE`
+- **Repository diagram (GitDiagram):** https://gitdiagram.com/RCodes729/vision-guided-maze-rover
+
 A fully software-based version of the project. The physical rover, maze and overhead camera
 are simulated; **all the AI runs locally on your laptop** and decides how the rover moves.
 You watch and control everything in a **3D view in the browser** (three.js).
@@ -14,6 +20,30 @@ You watch and control everything in a **3D view in the browser** (three.js).
 | Fuzzy wall-centering | Sugeno fuzzy controller in the rover firmware |
 | Live benchmarking UI | 3D view + live metrics + "compare all algorithms" + run history |
 | **Risk-aware planning (new)** | Safety-weight slider + risk heatmap; the rover **learns hidden hazards from its own experience** (wheel slip and wall scrapes) and every cost-aware algorithm avoids them |
+
+## Problem and target users
+
+**Problem.** A robot has to drive through a grid map whose costs and obstacles change while it moves (a box appears on the route, sand and mud
+slow it down), and some hazards are hidden (a low-grip patch looks like normal floor, so the wheels slip). The robot does not know its position
+from the map alone: it is located by an overhead camera that tracks an ArUco marker. It must replan fast (target < 100 ms), stay safe and keep
+learning from what it experiences.
+
+**For whom.** Robotics students and teachers who want to compare search algorithms on the same maze, and developers of warehouse or delivery robots
+and planetary-rover style navigation, where routes change, ground is uneven and slip has to be detected.
+
+**Why it matters.** The cheapest route on paper is not always the best one to drive. Seeing how each algorithm behaves (nodes expanded, replanning time,
+route cost, safety) helps to choose the right one, and the risk-learning loop shows how a rover can avoid ground it has already found to be bad.
+
+**AI techniques used and why.**
+- **Search** (13 algorithms): uninformed (BFS, DFS, Uniform-Cost, Iterative Deepening, Bidirectional BFS) as references, informed (Greedy, A\*, Weighted A\*) for fast routes on a known map,
+  **D\* Lite** to repair a plan instead of searching again when the map changes, local search (Hill Climbing, Simulated Annealing) to show where it fails, and the hybrid ARIA\*.
+- **Constraint satisfaction (AC-3)**: removes dead-end cells before the search, so the search has less to do.
+- **Reinforcement learning (Q-learning)**: learns a route by trial and error, without being given a map model, and re-learns when the route is blocked.
+- **Fuzzy control** (Sugeno): smooth wall-centering in the rover firmware, without a precise model of the robot.
+
+**Data and environment.** There is no external dataset. Everything comes from our own simulator (`sim/`, `ai/mazes.py`): a physics model, sonars and a rendered camera image.
+Mazes are generated from a seed, in 6 types (perfect, braided, open field, weighted terrain, heuristic trap, rooms and doors; section 5) and 3 sizes:
+small (7 rooms per side), medium (10) and large (13), which gives a grid of 2n+1 cells per side (15, 21 and 27).
 
 ## 1. Setup (Windows, once)
 
@@ -218,6 +248,11 @@ ARIA\* does 3.3× less work than A\* from scratch and 28 % less than the D\* Lit
 What is new is the combination: CSP dead-end pruning that is maintained incrementally and fed to the incremental search as cell updates, using the standard cost repair for the experience-learned risk map in the rover loop (so learning a hazard no longer rebuilds the plan), and a switch between a from-scratch and an incremental search that is chosen from measured data. Say this in the report as an engineering combination with measured results, not as a new algorithm.
 
 ## 7. Measured system performance (simulation)
+
+**Baselines used for comparison.** For dynamic replanning the baseline is **A\* from scratch** (a new search at every change), against D\* Lite and ARIA\* (section 6b, table E2).
+For risk learning the baseline is **learning off** (section 6, table D). Uniform-Cost Search gives the optimal cost that every other path is checked against.
+All numbers below and in sections 5 to 6b come from our own simulator (`results/*.csv`).
+
 - Wi-Fi command latency: ≈ 10 ms (8 ms simulated + processing)
 - **Replanning latency** (obstacle appears → new route at the rover): mean ≈ 73 ms, max 98 ms in tests (≤ 100 ms target)
 - Vision: ≈ 6–12 ms per frame (ArUco pose error ≈ 0.02 cell, terrain classification 100 % correct in tests)
@@ -242,6 +277,22 @@ What is new is the combination: CSP dead-end pruning that is maintained incremen
 The AI never reads the simulator's internal state. It only gets camera images, UDP telemetry
 and sonar scans, the same information it would get from real hardware.
 
+## 8b. Limitations and future work
+
+**Limitations**
+- ARIA\* expands far fewer nodes, but it is **not faster in wall-clock time** in Python: about 3.0 s in total against 1.6 s for A\* from scratch over all dynamic runs (each replan still takes only milliseconds).
+- On a fixed, known map ARIA\* is no better than A\* + AC-3.
+- The 18 % switch threshold (A\* mode or D\* Lite mode) was tuned only on our 6 maze types; other map families may need other values.
+- Simulation only. Real hardware would need slip calibration (camera and encoder accuracy).
+- The first hidden slick patch on a route is always driven onto before it is learned.
+- Q-learning did not converge on 1 of 25 test mazes (a weighted-terrain maze, where the cheapest path is not the shortest).
+- In Explore mode the rover can get boxed in by false sonar walls under heavy lag.
+
+**Future work**
+- Run on a real ESP32 rover with the overhead camera.
+- A compiled (C/C++ or similar) D\* Lite core, so that fewer expanded nodes also means less time.
+- Moving obstacles.
+
 ## 9. Files
 
 ```
@@ -251,6 +302,7 @@ benchmark.py         report benchmarks A-C (CSV + charts in results/)
 benchmark_risk.py    report benchmark D: safety weight sweep + learning from experience
 benchmark_aria.py    report benchmark E: ARIA* vs A*, A*+AC-3, D* Lite (known map, dynamic, mode choice)
 get_three.py         download three.js for offline use
+LICENSE              MIT License
 ai/search.py         the 13 search algorithms + AC-3 + metrics
 ai/dstar_lite.py     D* Lite incremental planner
 ai/aria.py           ARIA* hybrid planner (AC-3 pruning + D* Lite with cost repair + A*, adaptive switch)
@@ -306,3 +358,39 @@ The four `test_*.py` files also work with `pytest tests/`.
 - **Port 8000 busy**: `python server.py --port 8080`.
 - **Windows firewall pop-up**: allow Python on private networks (everything runs on 127.0.0.1).
 - **Check everything works without a browser**: `python tests/smoke_test.py`.
+
+## Team contributions
+
+| Member | Student ID | Contribution |
+|---|---|---|
+| Rehan Ahmed | 553327 | TODO: fill in |
+| M Hassan | 540896 | TODO: fill in |
+| M Abdullah Cheema | 551210 | TODO: fill in |
+
+Every member understands the complete project.
+
+## References and acknowledgements
+
+**Papers**
+- Hart, P. E., Nilsson, N. J., Raphael, B. (1968). A formal basis for the heuristic determination of minimum cost paths (A\*). IEEE Trans. Systems Science and Cybernetics. doi:10.1109/TSSC.1968.300136
+- Koenig, S., Likhachev, M. (2002). D\* Lite. Proc. AAAI-02, pp. 476-483.
+- Mackworth, A. K. (1977). Consistency in networks of relations (AC-3). Artificial Intelligence 8(1). doi:10.1016/0004-3702(77)90007-8
+- Watkins, C. J. C. H., Dayan, P. (1992). Q-learning. Machine Learning 8. doi:10.1007/BF00992698
+- Likhachev, M., Ferguson, D., Gordon, G., Stentz, A., Thrun, S. (2005). Anytime Dynamic A\*. Proc. ICAPS, pp. 262-271.
+- Maimone, M., Cheng, Y., Matthies, L. (2007). Two years of visual odometry on the Mars Exploration Rovers. Journal of Field Robotics. doi:10.1002/rob.20184
+- Garrido-Jurado, S., Munoz-Salinas, R., Madrid-Cuevas, F. J., Marin-Jimenez, M. J. (2014). Automatic generation and detection of highly reliable fiducial markers under occlusion (ArUco). Pattern Recognition. doi:10.1016/j.patcog.2014.01.005
+- Wurman, P. R., D'Andrea, R., Mountz, M. (2008). Coordinating hundreds of cooperative, autonomous vehicles in warehouses. AI Magazine 29(1). doi:10.1609/aimag.v29i1.2082
+- Inspiration for the safety-weight and heatmap idea: the NAVIRO project (github.com/kabishS/naviro). Our code is independent.
+
+**Libraries (used as-is, not modified)**
+- **three.js** r160 (MIT License), used for the 3D views. `get_three.py` downloads `three.module.js` from `https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js` into `web/vendor/`; the page falls back to the same CDN URL if the file is missing.
+- **OpenCV / opencv-contrib-python** (Apache License 2.0): ArUco detection and image processing.
+- **NumPy** (BSD 3-Clause License).
+- **Matplotlib** (Matplotlib License, BSD-style): benchmark charts.
+- No other third-party code, fonts or images are used: the web pages use the system font stack, the icons and noise textures are inline SVG, and the charts in `results/` are made by our own benchmark scripts.
+
+**Our own contribution.** The simulator, all planners (including ARIA\*), risk learning, the web UI and the benchmarks were written by the team. The libraries above were used as-is.
+
+## License
+
+MIT License, see [LICENSE](LICENSE).
