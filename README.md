@@ -363,9 +363,9 @@ The four `test_*.py` files also work with `pytest tests/`.
 
 | Member | Student ID | Contribution |
 |---|---|---|
-| Rehan Ahmed | 553327 | TODO: fill in |
-| M Hassan | 540896 | TODO: fill in |
-| M Abdullah Cheema | 551210 | TODO: fill in |
+| Rehan Ahmed | 553327 | ARIA\* hybrid planner and D\* Lite (ai/aria.py, ai/dstar_lite.py), risk-aware planning and learning from experience (ai/risk.py), AI control loop and ArUco vision (ai/brain.py, ai/vision.py), server and system architecture, benchmarks D-E |
+| M Hassan | 540896 | Classic search algorithms and metrics: BFS, DFS, Uniform-Cost, Iterative Deepening, Bidirectional BFS, Greedy, A\*, Weighted A\*, A\* + AC-3, Hill Climbing, Simulated Annealing (ai/search.py), maze generator with 6 maze types (ai/mazes.py), benchmarks A-C and charts (benchmark.py) |
+| M Abdullah Cheema | 551210 | Simulator: world, rover physics, sonar and UDP link (sim/), fuzzy wall-centering controller (sim/fuzzy.py), Q-learning agent (ai/qlearning.py, ai/qtrain.py), 3D web UI and landing page (web/), tests (tests/) |
 
 Every member understands the complete project.
 
